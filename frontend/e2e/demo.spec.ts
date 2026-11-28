@@ -177,6 +177,18 @@ test('the Admin log runs to two pages, with every kind of action and more than o
   }
 })
 
+test('nobody acts as an Admin outside their time in the role', async () => {
+  const server = createDemoServer()
+  const pages = await Promise.all([1, 2].map((n) => call<AdminLogPage>(server, 'GET', `/admin/log?page=${n}`)))
+  const entries = pages.flatMap((p) => p.body.entries).sort((x, y) => x.id - y.id)
+  const serving = new Set<number>()
+  for (const e of entries) {
+    if (e.action === 'appoint_admin') serving.add(e.target!.id)
+    else if (e.action === 'remove_admin' || e.action === 'step_down') serving.delete(e.target!.id)
+    else if (e.actor && e.actor.displayName !== 'The Master') expect(serving.has(e.actor.id), `log row ${e.id}: ${e.action} by ${e.actor.displayName}`).toBe(true)
+  }
+})
+
 test('the Admins tab lists three Admins, finds sample players, and appoints and removes', async () => {
   const server = createDemoServer()
   const admins = (await call<{ admins: AdminInfo[] }>(server, 'GET', '/admin/admins')).body.admins

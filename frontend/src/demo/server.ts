@@ -179,7 +179,7 @@ export function createDemoServer(now = Date.now()) {
     }
     if (method === 'POST' && (m = path.match(/^\/admin\/admins\/(\d+)\/remove$/))) {
       need(isMaster)
-      cases.remove(data, visitor, Number(m[1]), json().reason)
+      cases.removeAdmin(data, visitor, Number(m[1]), json().reason)
       return ok({ admins: cases.admins(data) })
     }
     return null

@@ -57,10 +57,10 @@ export interface DemoState extends SampleData {
 }
 
 type Viewer = DemoPlayer
-type Case_ = DemoMatch | DemoHelpRequest
+type AnyCase = DemoMatch | DemoHelpRequest
 
 const nowIso = () => new Date().toISOString()
-const isHelp = (c: Case_): c is DemoHelpRequest => 'matchId' in c
+const isHelp = (c: AnyCase): c is DemoHelpRequest => 'matchId' in c
 
 // ---------------------------------------------------------------- players and roles
 
@@ -82,7 +82,7 @@ const nameOf = (s: DemoState, id: number) => player(s, id)!.displayName
 function findMatch(s: DemoState, id: number): DemoMatch | null {
   return s.matches.find((m) => m.id === id) ?? null
 }
-const matchOf = (s: DemoState, c: Case_) => (isHelp(c) ? findMatch(s, c.matchId)! : c)
+const matchOf = (s: DemoState, c: AnyCase) => (isHelp(c) ? findMatch(s, c.matchId)! : c)
 const playedIn = (m: DemoMatch, user: Viewer) => user.id === m.a || user.id === m.b
 
 /** admin.require_reason: every Admin and Master action needs one, for the Admin log. */
@@ -120,7 +120,7 @@ function record(
 }
 
 /** An action on a case: a Help request's entries carry its ID. */
-function recordCase(s: DemoState, c: Case_, action: string, reason: string, actor: DemoPlayer, targetId: number | null = null, details: Record<string, unknown> = {}) {
+function recordCase(s: DemoState, c: AnyCase, action: string, reason: string, actor: DemoPlayer, targetId: number | null = null, details: Record<string, unknown> = {}) {
   record(s, action, reason, {
     actor,
     matchId: matchOf(s, c).id,
@@ -191,7 +191,7 @@ export function appoint(s: DemoState, master: DemoPlayer, userId: unknown, reaso
   record(s, 'appoint_admin', r, { actor: master, targetId: user.id })
 }
 
-export function remove(s: DemoState, master: DemoPlayer, userId: number, reason: unknown) {
+export function removeAdmin(s: DemoState, master: DemoPlayer, userId: number, reason: unknown) {
   const r = requireReason(reason)
   const user = existingUser(s, userId)
   if (isMaster(user)) throw new Refused('forbidden', "the Master can't be removed", 403)
@@ -211,7 +211,7 @@ export function stepDown(s: DemoState, user: DemoPlayer, reason: unknown) {
 
 /** An Admin leaving the role lets go of every open Claim. */
 function releaseAll(s: DemoState, user: DemoPlayer, actor: DemoPlayer, why: string) {
-  const held: Case_[] = [
+  const held: AnyCase[] = [
     ...s.matches.filter((m) => m.claim?.byId === user.id && m.status === 'disputed'),
     ...s.helpRequests.filter((h) => h.claim?.byId === user.id && h.closed === null),
   ]
@@ -223,7 +223,7 @@ function releaseAll(s: DemoState, user: DemoPlayer, actor: DemoPlayer, why: stri
 
 // ---------------------------------------------------------------- Claims
 
-function requireOpen(c: Case_) {
+function requireOpen(c: AnyCase) {
   if (isHelp(c)) {
     if (c.closed !== null) throw new Refused('already_closed', 'this Help request is already closed')
     return
@@ -233,29 +233,29 @@ function requireOpen(c: Case_) {
 }
 
 /** No Admin acts on their own match. The Master can. */
-function forbidOwnMatch(s: DemoState, c: Case_, user: Viewer) {
+function forbidOwnMatch(s: DemoState, c: AnyCase, user: Viewer) {
   if (playedIn(matchOf(s, c), user) && !isMaster(user)) throw new Refused('own_match', 'you played in this match', 403)
 }
 
-const holdsClaim = (c: Case_, user: Viewer) => c.claim?.byId === user.id
-const setClaim = (c: Case_, user: Viewer | null) => {
+const holdsClaim = (c: AnyCase, user: Viewer) => c.claim?.byId === user.id
+const setClaim = (c: AnyCase, user: Viewer | null) => {
   c.claim = user && { byId: user.id, at: nowIso() }
 }
 
-function canAct(s: DemoState, c: Case_, user: Viewer) {
+function canAct(s: DemoState, c: AnyCase, user: Viewer) {
   if (isHelp(c) ? c.closed !== null : c.status !== 'disputed') return false
   return isMaster(user) || (holdsClaim(c, user) && !playedIn(matchOf(s, c), user))
 }
 
 export type CaseAction = 'claim' | 'release' | 'takeover'
 
-export function caseAction(s: DemoState, c: Case_, user: Viewer, action: CaseAction) {
+export function caseAction(s: DemoState, c: AnyCase, user: Viewer, action: CaseAction) {
   if (action === 'claim') claim(s, c, user)
   else if (action === 'release') release(s, c, user)
   else takeOver(s, c, user)
 }
 
-function claim(s: DemoState, c: Case_, user: Viewer) {
+function claim(s: DemoState, c: AnyCase, user: Viewer) {
   requireOpen(c)
   forbidOwnMatch(s, c, user)
   if (holdsClaim(c, user)) return
@@ -264,7 +264,7 @@ function claim(s: DemoState, c: Case_, user: Viewer) {
   recordCase(s, c, 'claim', 'Claimed the case.', user)
 }
 
-function release(s: DemoState, c: Case_, user: Viewer) {
+function release(s: DemoState, c: AnyCase, user: Viewer) {
   requireOpen(c)
   if (c.claim === null || !(holdsClaim(c, user) || isMaster(user))) {
     throw new Refused('not_claimed_by_you', "you don't hold the Claim on this case", 403)
@@ -275,7 +275,7 @@ function release(s: DemoState, c: Case_, user: Viewer) {
 }
 
 /** The Master only (the route is master_required). */
-function takeOver(s: DemoState, c: Case_, master: Viewer) {
+function takeOver(s: DemoState, c: AnyCase, master: Viewer) {
   if (!isMaster(master)) throw new Refused('forbidden', "you don't have access to this", 403)
   requireOpen(c)
   if (holdsClaim(c, master)) return
@@ -322,7 +322,7 @@ function complete(m: DemoMatch, message: string) {
   post(m, message)
 }
 
-function voidMatch_(m: DemoMatch, message: string) {
+function settleVoid(m: DemoMatch, message: string) {
   requireStatus(m, ...OPEN_STATUSES, 'disputed')
   m.status = 'voided'
   m.winner = null
@@ -394,7 +394,7 @@ export function rule(s: DemoState, m: DemoMatch, user: Viewer, outcome: unknown,
     done.deadline = new Date(Date.now() + REPLAY_HOURS * 3_600_000).toISOString()
     post(m, `Ruling: replay from game ${from}. Finish the match within ${REPLAY_HOURS} hours.`)
   } else {
-    voidMatch_(m, 'Ruling: the match is void. It counts for no one.')
+    settleVoid(m, 'Ruling: the match is void. It counts for no one.')
   }
   m.ruling = { outcome: outcome as RulingOutcome, reason: r, at: nowIso(), byId: user.id }
   const claimedBy = m.claim?.byId ?? null
@@ -408,7 +408,7 @@ export function voidOpen(s: DemoState, m: DemoMatch, user: Viewer, reason: unkno
   forbidOwnMatch(s, m, user)
   const r = requireReason(reason)
   const previous = m.status
-  voidMatch_(m, 'An Admin voided this match. It counts for no one.')
+  settleVoid(m, 'An Admin voided this match. It counts for no one.')
   record(s, 'void_match', r, { actor: user, matchId: m.id, details: { from: previous } })
 }
 

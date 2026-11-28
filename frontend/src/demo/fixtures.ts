@@ -337,10 +337,14 @@ export function sampleData(now: number): SampleData {
       replay: 'A disconnect cut the deciding game short. Replay it.',
       void: 'Neither player could show what happened. Voided.',
     }
+    // Each Admin's time in the role, in days ago (see the appoint, remove and step-down rows below).
+    const terms: [number, number, number][] = [[2, 120, 0], [3, 90, 0], [4, 21, 0], [22, 100, 30], [23, 60, 40]]
     return pairs.map(([a, b], i) => {
       const game: GameId = players.find((p) => p.id === a)!.games.includes('012') && players.find((p) => p.id === b)!.games.includes('012') ? '012' : 'nt'
       const outcome = outcomes[i % outcomes.length]
-      return ruled(900 + i, game, a, b, [b, a, b], outcome, [2, 3, 2, 22, 23][i % 5], reasons[outcome], (20 + i * 4) * DAY)
+      const daysAgo = 20 + i * 6
+      const serving = terms.filter(([, from, to]) => daysAgo < from && daysAgo > to).map(([id]) => id)
+      return ruled(900 + i, game, a, b, [b, a, b], outcome, serving[i % serving.length], reasons[outcome], daysAgo * DAY)
     })
   }
 
@@ -371,7 +375,7 @@ export function sampleData(now: number): SampleData {
     plain(1015, 'nt', 'PC', 11, 18, [11], 'voided', 3 * DAY),
     // Already ruled, so the Disputed players have dispute records.
     ruled(1010, '012', 5, 10, [10, 5, 10], 'uphold', 2, 'The replay shows no lag in game 3. The result stands.', 9 * DAY),
-    ruled(1011, '012', 5, 11, [11, 5, 11], 'overturn', 3, 'Game 2 ended on a desync; the footage shows Ember Quill ahead.', 6 * DAY),
+    ruled(1011, '012', 5, 11, [11, 5, 11], 'overturn', 3, 'Game 3 ended on a desync; the footage shows Ember Quill ahead.', 6 * DAY),
     ruled(1012, 'nt', 12, 14, [14, 14], 'void', 2, 'Both players were on different patch versions. Nobody could have won fairly.', 4 * DAY),
     ruled(1016, 'nt', 19, 8, [8, 19, 8], 'uphold', 3, 'No evidence of a disconnect. Upheld.', 12 * DAY),
     ruled(1017, '012', 9, 15, [15, 15], 'uphold', 4, 'Footage confirms both wins.', 8 * DAY),
@@ -455,7 +459,18 @@ export function sampleData(now: number): SampleData {
       ruling: { outcome: 'replay', reason: 'The desync warning is clear. Replay game 2.', at: at(2 * DAY + 5 * HOUR), byId: 3 },
     },
   ]
-  replayed.messages.splice(2, 0, say(null, 'Ruling: replay from game 2. Finish the match within 48 hours.', 2 * DAY + 5 * HOUR))
+  // Played and disputed 3 days ago, ruled a Replay, replayed and disputed again 2 days ago.
+  replayed.createdAt = at(3 * DAY + HOUR)
+  replayed.messages = [
+    say(null, winsLine(1, 16, 16), 3 * DAY + 40),
+    say(null, winsLine(2, 16, 16), 3 * DAY + 20),
+    say(null, 'Result disputed. An Admin will review it.', 3 * DAY),
+    say(null, 'Ruling: replay from game 2. Finish the match within 48 hours.', 2 * DAY + 5 * HOUR),
+    say(15, 'Ready for the Replay?', 2 * DAY + 40),
+    say(16, 'Yes, hosting now. My wifi is shaky tonight.', 2 * DAY + 38),
+    say(null, winsLine(2, 16, 16), 2 * DAY + 15),
+    say(null, 'Result disputed. An Admin will review it.', 2 * DAY),
+  ]
   matches.push(replayed)
 
   // Open matches that Help requests are about.
@@ -464,7 +479,7 @@ export function sampleData(now: number): SampleData {
       [10, 'Room is up.'],
       [10, 'Are you there? It has been 20 minutes.'],
     ]),
-    plain(3002, 'nt', 'PS4', 18, 11, [11, 11], 'reported', 2 * HOUR, [[11, 'GG, reported.']], 11),
+    plain(3002, 'nt', 'PS4', 18, 11, [11, 11], 'reported', 90 * MIN, [[11, 'GG, reported.']], 11),
   )
 
   // Screenshots: both sides of 2001, Mira on 2002, and an earlier-dispute one on 2004.
@@ -495,8 +510,8 @@ export function sampleData(now: number): SampleData {
       matchId: 3002,
       by: 18,
       message: 'Pia reported 2-0 but game 2 was mine. I can\'t dispute until the result is final?',
-      at: at(100 * MIN),
-      claim: { byId: VISITOR_ID, at: at(80 * MIN) },
+      at: at(75 * MIN),
+      claim: { byId: VISITOR_ID, at: at(60 * MIN) },
       closed: null,
     },
     {
@@ -551,11 +566,22 @@ export function sampleData(now: number): SampleData {
 
   // Results that confirmed themselves when the loser didn't respond.
   for (const m of matches.filter((x) => x.status === 'completed' && !x.ruling && x.id !== 1001 && x.id !== 1002)) {
-    log((now - new Date(m.finishedAt!).getTime()) / 60_000, null, 'auto_confirm', 'The opponent did not confirm or dispute within 2 hours.', { matchId: m.id })
+    const wins = m.games.filter((g) => g.winner === m.winner).length
+    log((now - new Date(m.finishedAt!).getTime()) / 60_000, null, 'auto_confirm', "The opponent didn't confirm or dispute the reported result within 2 hours.", {
+      matchId: m.id,
+      targetId: m.reportedBy === m.a ? m.b : m.a,
+      details: { winnerId: m.winner, reportedById: m.reportedBy, score: `${wins}-${m.games.length - wins}` },
+    })
+    const confirmed = m.messages.find((msg) => msg.text === 'Result confirmed.')!
+    confirmed.text = 'Result confirmed automatically after 2 hours.'
   }
   log(4 * DAY - 10, VISITOR_ID, 'void_match', 'Sable\'s emulator kept crashing on load; neither of us could play.', { matchId: 1003, details: { from: 'active' } })
   log(3 * DAY, 2, 'void_match', 'Rafa Lindo vanished after game 1 and never came back.', { matchId: 1015, details: { from: 'active' } })
-  log(10 * DAY, null, 'purge_screenshots', 'Deleted screenshots older than 90 days.', { details: { count: 7 } })
+  const oldest = byId(913)
+  const closedAgo = (now - new Date(oldest.finishedAt!).getTime()) / 60_000
+  oldest.screenshots = [shot(oldest.a, 'Game 3 · result screen', closedAgo + 4 * HOUR), shot(oldest.b, 'Game 3 · result screen', closedAgo + 3 * HOUR)]
+  for (const old of oldest.screenshots) old.removed = true
+  log(closedAgo - 90 * DAY, null, 'purge_screenshots', 'Deleted 2 dispute screenshots, 90 days after the case closed.', { matchId: 913, details: { count: 2 } })
 
   // Help request 4, claimed and closed by Rook.
   log(17 * HOUR, 2, 'claim', 'Claimed the case.', { matchId: 1006, details: { helpRequestId: 4 } })
@@ -570,7 +596,7 @@ export function sampleData(now: number): SampleData {
   log(5 * HOUR, 2, 'claim', 'Claimed the case.', { matchId: 2006 })
   log(4 * HOUR, VISITOR_ID, 'take_over_claim', 'Took over the case.', { matchId: 2006, targetId: 2 })
   log(2 * HOUR, VISITOR_ID, 'claim', 'Claimed the case.', { matchId: 2002 })
-  log(80 * MIN, VISITOR_ID, 'claim', 'Claimed the case.', { matchId: 3002, details: { helpRequestId: 3 } })
+  log(60 * MIN, VISITOR_ID, 'claim', 'Claimed the case.', { matchId: 3002, details: { helpRequestId: 3 } })
 
   // Chat in time order, numbered in that order.
   let n = 1
