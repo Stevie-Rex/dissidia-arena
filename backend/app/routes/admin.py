@@ -61,7 +61,13 @@ def step_down():
 @bp.get("/admin/log")
 @admin_required
 def read_log():
-    return jsonify(admin_log.page(max(1, request.args.get("page", 1, type=int))))
+    page = max(1, request.args.get("page", 1, type=int))
+    actor: int | str | None = request.args.get("actor") or None
+    if actor is not None and actor != admin_log.SYSTEM:
+        if not actor.isdigit():
+            raise mm.MatchmakingError("validation", "actor must be a player ID or system", 400)
+        actor = int(actor)
+    return jsonify(admin_log.page(page, action=request.args.get("action") or None, actor=actor))
 
 
 # ---------------------------------------------------------------- cases

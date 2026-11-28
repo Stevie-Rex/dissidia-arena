@@ -14,6 +14,7 @@ from .extensions import db
 from .models import AdminLogEntry, User
 
 PAGE_SIZE = 50
+SYSTEM = "system"  # the actor filter for system actions, which have no actor
 
 
 def record(
@@ -39,9 +40,18 @@ def record(
     )
 
 
-def entries(limit: int = PAGE_SIZE, offset: int = 0) -> list[dict]:
-    """Entries newest first, with the actor's and target's names (looked up in one query)."""
+def entries(
+    limit: int = PAGE_SIZE, offset: int = 0, *, action: str | None = None, actor: int | str | None = None
+) -> list[dict]:
+    """Entries newest first, with the actor's and target's names (looked up in one query).
+    action narrows them to one action; actor to one player's ID, or SYSTEM for system actions."""
     q = select(AdminLogEntry).order_by(AdminLogEntry.id.desc()).limit(limit).offset(offset)
+    if action is not None:
+        q = q.where(AdminLogEntry.action == action)
+    if actor == SYSTEM:
+        q = q.where(AdminLogEntry.actor_id.is_(None))
+    elif actor is not None:
+        q = q.where(AdminLogEntry.actor_id == actor)
     rows = list(db.session.scalars(q))
     ids = {uid for e in rows for uid in (e.actor_id, e.target_id) if uid is not None}
     names = {
@@ -50,9 +60,9 @@ def entries(limit: int = PAGE_SIZE, offset: int = 0) -> list[dict]:
     return [_entry_dict(e, names) for e in rows]
 
 
-def page(n: int) -> dict:
-    """One page of the log, newest first. Pages count from 1."""
-    rows = entries(PAGE_SIZE + 1, (n - 1) * PAGE_SIZE)
+def page(n: int, *, action: str | None = None, actor: int | str | None = None) -> dict:
+    """One page of the log, newest first. Pages count from 1. The filters apply before paging."""
+    rows = entries(PAGE_SIZE + 1, (n - 1) * PAGE_SIZE, action=action, actor=actor)
     return {"entries": rows[:PAGE_SIZE], "page": n, "hasMore": len(rows) > PAGE_SIZE}
 
 

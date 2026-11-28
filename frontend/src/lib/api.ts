@@ -64,6 +64,12 @@ export interface AdminLogEntry {
   at: string
 }
 
+/** Narrows the Admin log on the server. actor is a player's ID, or "system" for system actions. */
+export interface AdminLogFilters {
+  action?: string
+  actor?: string
+}
+
 export interface AdminLogPage {
   entries: AdminLogEntry[]
   page: number
@@ -417,7 +423,12 @@ export const api = {
   /** `games` only for an Overturn: the games whose winner the Admin corrected. */
   rule: (id: number, outcome: RulingOutcome, reason: string, extra: RulingExtra = {}) =>
     request<Case>('POST', `/admin/disputes/${id}/ruling`, { outcome, reason, ...extra }),
-  adminLog: (page: number) => request<AdminLogPage>('GET', `/admin/log?page=${page}`),
+  adminLog: (page: number, { action, actor }: AdminLogFilters = {}) => {
+    const q = new URLSearchParams({ page: String(page) })
+    if (action) q.set('action', action)
+    if (actor) q.set('actor', actor)
+    return request<AdminLogPage>('GET', `/admin/log?${q}`)
+  },
   stepDown: (reason: string) => request<Me>('POST', '/admin/step-down', { reason }),
   searchPlayers: (q: string) => request<{ players: PlayerResult[] }>('GET', `/admin/players?q=${encodeURIComponent(q)}`),
   admins: () => request<{ admins: AdminInfo[] }>('GET', '/admin/admins'),

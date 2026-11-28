@@ -169,7 +169,8 @@ export function createDemoServer(now = Date.now()) {
     }
     if (method === 'GET' && path === '/admin/log') {
       need(isAdmin)
-      return ok(cases.logPage(data, Math.max(1, Number.parseInt(params.get('page') ?? '1', 10) || 1)))
+      const n = Math.max(1, Number.parseInt(params.get('page') ?? '1', 10) || 1)
+      return ok(cases.logPage(data, n, { action: params.get('action') ?? undefined, actor: params.get('actor') ?? undefined }))
     }
     if (method === 'POST' && path === '/admin/step-down') {
       need(isAdmin)

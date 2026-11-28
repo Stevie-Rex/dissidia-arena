@@ -7,6 +7,7 @@
 import type {
   AdminInfo,
   AdminLogEntry,
+  AdminLogFilters,
   AdminLogPage,
   Case,
   CaseClaim,
@@ -130,8 +131,11 @@ function recordCase(s: DemoState, c: AnyCase, action: string, reason: string, ac
 }
 
 /** admin_log.page: newest first, 50 a page, pages from 1. */
-export function logPage(s: DemoState, n: number): AdminLogPage {
-  const newest = [...s.log].sort((x, y) => y.id - x.id)
+/** Like the server: the filters apply before paging. actor is a player's ID, or "system". */
+export function logPage(s: DemoState, n: number, { action, actor }: AdminLogFilters = {}): AdminLogPage {
+  const newest = [...s.log]
+    .filter((e) => (!action || e.action === action) && (!actor || String(e.actorId ?? 'system') === actor))
+    .sort((x, y) => y.id - x.id)
   const rows = newest.slice((n - 1) * LOG_PAGE_SIZE, n * LOG_PAGE_SIZE + 1)
   const entries: AdminLogEntry[] = rows.slice(0, LOG_PAGE_SIZE).map((e) => ({
     id: e.id,

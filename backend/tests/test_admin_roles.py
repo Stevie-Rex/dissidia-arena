@@ -21,8 +21,8 @@ def remove(client, user_id, reason="Inactive"):
     return client.post(f"/api/admin/admins/{user_id}/remove", json={"reason": reason})
 
 
-def log(client, page=1):
-    return client.get(f"/api/admin/log?page={page}")
+def log(client, page=1, **filters):
+    return client.get("/api/admin/log", query_string={"page": page, **filters})
 
 
 # ---------------------------------------------------------------- roles
@@ -239,6 +239,61 @@ def test_the_admin_log_is_paginated_newest_first(master):
 
     assert log(master_client, 0).get_json()["page"] == 1
     assert master_client.get("/api/admin/log?page=abc").get_json()["page"] == 1
+
+
+def test_the_admin_log_filters_by_action(master):
+    _, master_client = master
+    admin_log.record("auto_confirm", "confirmed")
+    admin_log.record("purge_screenshots", "purged")
+    admin_log.record("auto_confirm", "confirmed again")
+    db.session.commit()
+
+    body = log(master_client, action="auto_confirm").get_json()
+    assert [e["reason"] for e in body["entries"]] == ["confirmed again", "confirmed"]
+    assert log(master_client, action="ruling").get_json()["entries"] == []
+
+
+def test_the_admin_log_filters_by_actor_or_to_system_actions(master, make_admin):
+    master_user, master_client = master
+    kefka, _ = make_admin()
+    admin_log.record("claim", "by the Master", actor=master_user)
+    admin_log.record("claim", "by Kefka", actor=kefka)
+    admin_log.record("auto_confirm", "by the system")
+    db.session.commit()
+
+    def reasons(actor):
+        return [e["reason"] for e in log(master_client, actor=actor).get_json()["entries"]]
+
+    assert reasons(kefka.id) == ["by Kefka"]
+    assert reasons(master_user.id) == ["by the Master"]
+    assert reasons("system") == ["by the system"]
+
+
+def test_the_admin_log_pages_through_entries_matching_both_filters(master, make_admin):
+    _, master_client = master
+    kefka, _ = make_admin()
+    for i in range(1, admin_log.PAGE_SIZE + 3):
+        # each match sits between entries that match only one filter, or none
+        admin_log.record("claim", f"match {i}", actor=kefka)
+        admin_log.record("ruling", "other action", actor=kefka)
+        admin_log.record("claim", "other actor")
+    db.session.commit()
+
+    first = log(master_client, 1, action="claim", actor=kefka.id).get_json()
+    assert len(first["entries"]) == admin_log.PAGE_SIZE
+    assert {(e["action"], e["actor"]["id"]) for e in first["entries"]} == {("claim", kefka.id)}
+    assert first["entries"][0]["reason"] == f"match {admin_log.PAGE_SIZE + 2}"
+    assert (first["page"], first["hasMore"]) == (1, True)
+
+    second = log(master_client, 2, action="claim", actor=kefka.id).get_json()
+    assert [e["reason"] for e in second["entries"]] == ["match 2", "match 1"]
+    assert (second["page"], second["hasMore"]) == (2, False)
+
+
+def test_the_admin_log_refuses_an_actor_that_is_not_a_player_id_or_system(master):
+    res = log(master[1], actor="kefka")
+    assert res.status_code == 400
+    assert res.get_json()["error"] == "validation"
 
 
 def test_the_admin_log_cannot_be_edited_or_deleted(master):

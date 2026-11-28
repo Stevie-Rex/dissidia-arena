@@ -1,24 +1,37 @@
 import { useEffect, useId, useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import RoleGate from '../components/RoleGate'
-import { Btn, Card, Sub } from '../components/ui'
+import { Avatar, Btn, Card, Sub } from '../components/ui'
 import { MAX_REASON, api, errorMessage, type AdminLogEntry, type AdminLogPage } from '../lib/api'
-import { FIELD } from '../lib/format'
+import { FIELD, cx } from '../lib/format'
 import { useApp } from '../state/AppState'
 
-const ACTIONS: Record<string, string> = {
-  appoint_admin: 'appointed an Admin',
-  remove_admin: 'removed an Admin',
-  step_down: 'stepped down as an Admin',
-  auto_confirm: 'confirmed a result automatically',
-  claim: 'claimed a case',
-  release_claim: 'released a Claim',
-  take_over_claim: 'took over a case',
-  ruling: 'gave a Ruling',
-  void_match: 'voided an open match',
-  close_help_request: 'closed a Help request',
-  purge_screenshots: 'deleted dispute screenshots',
+type Kind = 'case' | 'decision' | 'removal' | 'other'
+
+/** Each action's badge label and colour, in the order the Action filter lists them. */
+const ACTIONS: Record<string, { label: string; kind: Kind }> = {
+  claim: { label: 'Claim', kind: 'case' },
+  release_claim: { label: 'Release', kind: 'case' },
+  take_over_claim: { label: 'Take over', kind: 'case' },
+  ruling: { label: 'Ruling', kind: 'decision' },
+  close_help_request: { label: 'Close', kind: 'decision' },
+  auto_confirm: { label: 'Auto-confirm', kind: 'decision' },
+  void_match: { label: 'Void', kind: 'removal' },
+  purge_screenshots: { label: 'Screenshot purge', kind: 'removal' },
+  replay_not_finished: { label: 'Replay not finished', kind: 'other' },
+  appoint_admin: { label: 'Appoint', kind: 'other' },
+  remove_admin: { label: 'Remove', kind: 'removal' },
+  step_down: { label: 'Step down', kind: 'other' },
 }
+const BADGE: Record<Kind, string> = {
+  case: 'border-crystal-soft text-crystal-soft',
+  decision: 'border-gold-note text-gold-note',
+  removal: 'border-chaos-soft text-chaos-soft',
+  other: 'border-line-strong text-fg',
+}
+/** The Admin filter's value for system actions, as the API takes it. */
+const SYSTEM = 'system'
+const LINK = 'font-semibold text-gold-note hover:text-crystal-soft'
 
 /** The Admin panel's Log tab: the Admin log. */
 export default function AdminLog() {
@@ -42,49 +55,113 @@ function AdminArea() {
   )
 }
 
+/** The log, a page at a time. The filters and page live in the address and run on the server, across the whole log. */
 function LogList() {
-  const [page, setPage] = useState(1)
+  const [params, setParams] = useSearchParams()
+  const action = params.get('action') ?? ''
+  const actor = params.get('actor') ?? ''
+  const page = Math.max(1, Number(params.get('page')) || 1)
   const [data, setData] = useState<AdminLogPage | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Listing every Admin is Master-only, so the Admin filter offers the actors seen in the entries loaded so far.
+  const [seen, setSeen] = useState<Record<string, string>>({})
+  const id = useId()
 
   useEffect(() => {
     let current = true
-    api.adminLog(page).then(
-      (d) => current && (setData(d), setError(null)),
+    api.adminLog(page, { action, actor }).then(
+      (d) => {
+        if (!current) return
+        setData(d)
+        setError(null)
+        const names = d.entries.flatMap((e) => (e.actor ? [[String(e.actor.id), e.actor.displayName] as const] : []))
+        setSeen((s) => ({ ...s, ...Object.fromEntries(names) }))
+      },
       (e) => current && setError(errorMessage(e)),
     )
     return () => {
       current = false
     }
-  }, [page])
+  }, [page, action, actor])
 
-  if (error)
-    return (
-      <p role="alert" className="m-0 text-sm text-chaos-soft">
-        {error}
-      </p>
-    )
-  if (!data) return <Sub>Loading…</Sub>
+  /** Changes a filter or the page. A new filter starts again at page 1. */
+  const update = (changes: Record<string, string>) =>
+    setParams((p) => {
+      const next = new URLSearchParams(p)
+      if (!('page' in changes)) next.delete('page')
+      for (const [k, v] of Object.entries(changes)) {
+        if (v) next.set(k, v)
+        else next.delete(k)
+      }
+      return next
+    })
+
+  // An actor picked from the address before any of their entries loaded still needs an option.
+  const unseen = actor && actor !== SYSTEM && !seen[actor] ? { [actor]: `Player #${actor}` } : {}
+  const actors = Object.entries({ ...unseen, ...seen }).sort(([, a], [, b]) => a.localeCompare(b))
+  const filtered = !!(action || actor)
+
   return (
-    <section aria-label="Admin log entries" className="flex flex-col gap-3">
-      {data.entries.length === 0 ? (
-        <Card>
-          <p className="m-0 text-sm">Nothing logged yet.</p>
-        </Card>
+    <section aria-label="Admin log entries" className="@container flex flex-col gap-3">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="flex min-w-0 flex-[1_1_10rem] flex-col gap-1 sm:flex-[0_1_13rem]">
+          <label htmlFor={`${id}-action`} className="text-xs font-semibold">
+            Action
+          </label>
+          <select id={`${id}-action`} value={action} onChange={(e) => update({ action: e.target.value })} className={FIELD}>
+            <option value="">All actions</option>
+            {Object.entries(ACTIONS).map(([value, a]) => (
+              <option key={value} value={value}>
+                {a.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex min-w-0 flex-[1_1_10rem] flex-col gap-1 sm:flex-[0_1_13rem]">
+          <label htmlFor={`${id}-actor`} className="text-xs font-semibold">
+            Admin
+          </label>
+          <select id={`${id}-actor`} value={actor} onChange={(e) => update({ actor: e.target.value })} className={FIELD}>
+            <option value="">All Admins</option>
+            <option value={SYSTEM}>System</option>
+            {actors.map(([value, name]) => (
+              <option key={value} value={value}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {error ? (
+        <p role="alert" className="m-0 text-sm text-chaos-soft">
+          {error}
+        </p>
+      ) : !data ? (
+        <Sub>Loading…</Sub>
+      ) : data.entries.length === 0 ? (
+        filtered ? (
+          <Sub>No log entries match these filters.</Sub>
+        ) : (
+          <Card>
+            <p className="m-0 text-sm">Nothing logged yet.</p>
+          </Card>
+        )
       ) : (
-        <ol className="m-0 flex list-none flex-col gap-2 p-0">
+        <ol className="m-0 list-none rounded border border-line p-0">
           {data.entries.map((e) => (
-            <LogItem key={e.id} entry={e} />
+            <LogRow key={e.id} entry={e} />
           ))}
         </ol>
       )}
-      {(data.page > 1 || data.hasMore) && (
+
+      {data && !error && (data.page > 1 || data.hasMore) && (
         <nav aria-label="Admin log pages" className="flex items-center gap-3">
-          <Btn variant="ghost" disabled={data.page <= 1} onClick={() => setPage(data.page - 1)}>
+          <Btn variant="ghost" disabled={data.page <= 1} onClick={() => update({ page: String(data.page - 1) })}>
             Newer
           </Btn>
           <Sub>Page {data.page}</Sub>
-          <Btn variant="ghost" disabled={!data.hasMore} onClick={() => setPage(data.page + 1)}>
+          <Btn variant="ghost" disabled={!data.hasMore} onClick={() => update({ page: String(data.page + 1) })}>
             Older
           </Btn>
         </nav>
@@ -93,21 +170,74 @@ function LogList() {
   )
 }
 
-function LogItem({ entry }: { entry: AdminLogEntry }) {
-  const who = entry.actor?.displayName ?? 'System'
+/** "21 Nov, 12:00", with the year when it isn't this year. */
+const when = (iso: string) => {
+  const d = new Date(iso)
+  return d.toLocaleString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    ...(d.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }),
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+/**
+ * One entry: the time, who acted, the action and what it acted on, then the reason. On a wide panel they sit in
+ * columns on one line; on a narrow one the badge, actor and time lead, and the target and reason wrap below.
+ */
+function LogRow({ entry }: { entry: AdminLogEntry }) {
+  const action = ACTIONS[entry.action] ?? { label: entry.action, kind: 'other' as const }
+  const helpRequestId = entry.details.helpRequestId
+  const player = entry.target && entry.target.id !== entry.actor?.id ? entry.target : null
   return (
-    <li>
-      <Card className="flex flex-col gap-1">
-        <p className="m-0 text-sm">
-          <span className="font-semibold">{who}</span> {ACTIONS[entry.action] ?? entry.action}
-          {entry.target && entry.target.id !== entry.actor?.id && <>: {entry.target.displayName}</>}
-          {entry.matchId !== null && <> · Match #{entry.matchId}</>}
-        </p>
-        <p className="m-0 whitespace-pre-wrap text-sm text-fg-dim">{entry.reason}</p>
-        <Sub>
-          <time dateTime={entry.at}>{new Date(entry.at).toLocaleString()}</time>
-        </Sub>
-      </Card>
+    <li className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 border-b border-line px-3 py-2 text-sm last:border-b-0 @3xl:grid-cols-[7.5rem_minmax(0,10rem)_8.5rem_minmax(0,10rem)_minmax(0,1fr)] @3xl:items-baseline @3xl:gap-x-3">
+      <time
+        dateTime={entry.at}
+        className="col-start-3 row-start-1 whitespace-nowrap text-right text-xs text-muted @3xl:col-start-1 @3xl:text-left"
+      >
+        {when(entry.at)}
+      </time>
+      <span className="col-start-2 row-start-1 flex min-w-0 items-center gap-1.5 self-center">
+        {entry.actor ? (
+          <Avatar name={entry.actor.displayName} size={22} />
+        ) : (
+          <span
+            aria-hidden
+            className="inline-flex size-[22px] flex-none items-center justify-center rounded-full border-[1.5px] border-dashed border-line-strong text-[9px] text-muted"
+          >
+            ◆
+          </span>
+        )}
+        <span className={cx('wrap-anywhere', entry.actor ? 'font-semibold' : 'text-muted')}>
+          {entry.actor?.displayName ?? 'System'}
+        </span>
+      </span>
+      <span className="col-start-1 row-start-1 @3xl:col-start-3">
+        <span className={cx('inline-block whitespace-nowrap rounded border px-1.5 text-xs font-semibold', BADGE[action.kind])}>
+          {action.label}
+        </span>
+      </span>
+      {(entry.matchId !== null || player) && (
+        <span className="col-span-full row-start-2 flex min-w-0 flex-wrap gap-x-2 @3xl:col-span-1 @3xl:col-start-4 @3xl:row-start-1">
+          {entry.matchId !== null && (
+            <Link
+              to={typeof helpRequestId === 'number' ? `/admin/help-requests/${helpRequestId}` : `/admin/cases/${entry.matchId}`}
+              className={cx(LINK, 'whitespace-nowrap')}
+            >
+              Match #{entry.matchId}
+            </Link>
+          )}
+          {player && (
+            <Link to={`/players/${player.id}`} className={cx(LINK, 'wrap-anywhere')}>
+              {player.displayName}
+            </Link>
+          )}
+        </span>
+      )}
+      <p className="col-span-full m-0 wrap-anywhere whitespace-pre-wrap text-fg-dim @3xl:col-span-1 @3xl:col-start-5 @3xl:row-start-1">
+        {entry.reason}
+      </p>
     </li>
   )
 }
