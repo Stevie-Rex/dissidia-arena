@@ -1,64 +1,23 @@
 import { expect, type APIRequestContext, type Page, type Request } from '@playwright/test'
+import { appearanceBody, catalogue, checkChanges, defaultPreferences } from '../src/demo/appearanceRules'
 import type { Role } from '../src/lib/api'
+import type { Preferences } from '../src/theme/appearance'
 import tokens from '../src/theme/tokens.json' with { type: 'json' }
-
-type Prefs = {
-  interface: string
-  window_theme: string
-  menu_font: string
-  cursor: string
-  window_rgb: number[]
-  rift_mode: string
-}
-
-const DEFAULTS: Prefs = {
-  interface: 'rift',
-  window_theme: 'classic',
-  menu_font: 'auto',
-  cursor: 'glove',
-  window_rgb: [6, 10, 26],
-  rift_mode: 'chaos',
-}
-
-const REWARDS = tokens.rewards as { key: string; name: string; goal: number; unlocks: Record<string, string[]> }[]
-
-function appearance(wins: number, prefs: Prefs, losses = 0) {
-  const unlocks = REWARDS.filter((r) => wins >= r.goal).map((r) => r.key)
-  const rewards = REWARDS.map((r) => {
-    const have = unlocks.includes(r.key)
-    return {
-      ...r,
-      unlocked: have,
-      remaining: have ? 0 : Math.max(0, r.goal - wins),
-      percent: have ? 100 : Math.min(100, Math.round((wins / r.goal) * 100)),
-    }
-  })
-  return { preferences: prefs, ranked_wins: wins, ranked_losses: losses, unlocks, rewards, next: rewards.find((r) => !r.unlocked) ?? null }
-}
-
-/** The server's lock rule, enough for the tests: any value a reward lists needs that reward. */
-function lockedBy(field: string, value: unknown, wins: number) {
-  for (const r of REWARDS) {
-    const vals = r.unlocks[field]
-    if (vals && (vals.includes('any') || vals.includes(value as string)) && wins < r.goal) return r
-  }
-  return null
-}
 
 export interface MockServer {
   patches: Record<string, unknown>[]
 }
 
 /**
- * Mock the API. `wins: null` means signed out. PATCH /api/me/appearance applies the same lock rule
- * as the server and records what was sent.
+ * Mock the API. `wins: null` means signed out. PATCH /api/me/appearance checks the body with the server's
+ * rules (shared with the demo, in src/demo/appearanceRules.ts) and records what was sent.
  */
 export async function mockApi(
   page: Page,
-  opts: { wins: number | null; prefs?: Partial<Prefs>; losses?: number; getDelayMs?: number; role?: Role; onboarded?: boolean },
+  opts: { wins: number | null; prefs?: Partial<Preferences>; losses?: number; getDelayMs?: number; role?: Role; onboarded?: boolean },
 ): Promise<MockServer> {
   const server: MockServer = { patches: [] }
-  let prefs: Prefs = { ...DEFAULTS, ...opts.prefs }
+  let prefs: Preferences = { ...defaultPreferences(), ...opts.prefs }
   const signedIn = opts.wins !== null
   const wins = opts.wins ?? 0
 
@@ -79,18 +38,16 @@ export async function mockApi(
       if (req.method() === 'PATCH') {
         const changes = req.postDataJSON() as Record<string, unknown>
         server.patches.push(changes)
-        for (const [field, value] of Object.entries(changes)) {
-          const r = lockedBy(field, value, wins)
-          if (r) return json(403, { error: 'locked', reward: r.key, goal: r.goal, remaining: r.goal - wins, message: 'locked' })
-        }
-        prefs = { ...prefs, ...(changes as Partial<Prefs>) }
+        const checked = checkChanges(changes, wins)
+        if (!checked.ok) return json(checked.status, checked.body)
+        prefs = { ...prefs, ...checked.changes }
       } else if (opts.getDelayMs) {
         await new Promise((r) => setTimeout(r, opts.getDelayMs))
       }
-      return json(200, appearance(wins, prefs, opts.losses))
+      return json(200, appearanceBody(wins, opts.losses ?? 0, prefs))
     }
     if (path === '/api/queue') return json(200, { queue: null, match: null, searching: { '012': 0, nt: 0 } })
-    if (path === '/api/rewards') return json(200, { rewards: REWARDS })
+    if (path === '/api/rewards') return json(200, catalogue())
     return json(404, { error: 'not_found' })
   })
   return server

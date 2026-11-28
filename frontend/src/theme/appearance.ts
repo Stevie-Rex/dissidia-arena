@@ -5,7 +5,7 @@
  * The server is the source of truth for unlocks (GET/PATCH /api/me/appearance); this module only
  * reflects them. Names, goals and defaults come from tokens.json, which mirrors backend/app/rewards.py.
  */
-import tokens from './tokens.json'
+import tokens from './tokens.json' with { type: 'json' }
 
 export type Interface = 'rift' | 'classic'
 export type WindowTheme = 'classic' | 'crystal' | 'magitek' | 'midgar' | 'garden' | 'gaia' | 'spira' | 'ivalice' | 'custom'

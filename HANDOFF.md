@@ -113,6 +113,23 @@ cd frontend && npm run dev                                # site on http://local
 `.env` lives in the repo root (copy `.env.example`). All Discord values are filled in, and the bot is in the
 owner's test server.
 
+### Demo mode (no backend)
+For screenshots, videos and showing the site to people. Nothing else needs to run: no Flask, MariaDB or Discord.
+```bash
+cd frontend && npm run demo                               # site on http://localhost:5173, signed in as the Master
+cd frontend && npm run build:demo                         # static build in frontend/dist-demo
+npx vite preview --outDir dist-demo                       # serve that build (from frontend/)
+```
+- `frontend/.env.demo` sets `VITE_DEMO=1`. With it, `request()` and `upload()` in `src/lib/api.ts` call the fake
+  server in `src/demo/server.ts` instead of `/api`. Nothing else in the app knows about demo mode, and a normal
+  `npm run build` leaves `src/demo` out of the bundle.
+- The fake server keeps its state in memory, so changes (mode, interface, cosmetics, settings) stick until a
+  reload. Signing out lasts until a reload too, and "Sign in" just reloads you signed in.
+- The visitor has 27 ranked wins: Classic and the first three windows are unlocked, Garden onwards is locked
+  and refused as on the real server. Routes the demo doesn't answer yet return 404.
+- The appearance and reward rules live in `src/demo/appearanceRules.ts`, shared with the Playwright mock
+  (`e2e/mock.ts`). If `backend/app/rewards.py` changes its rules, change that file too.
+
 ### Built
 **Backend** (Flask, SQLAlchemy, Alembic, MariaDB; Python 3.12 in `backend/.venv`)
 - Discord OAuth sign-in (`identify` scope), session cookie: `app/routes/auth.py`
