@@ -128,6 +128,13 @@ npx vite preview --outDir dist-demo                       # serve that build
   reload. Signing out lasts until a reload too, and "Sign in" just reloads you signed in.
 - The visitor has 27 ranked wins: Classic and the first three windows are unlocked, Garden onwards is locked
   and refused as on the real server. Routes the demo doesn't answer yet return 404.
+- The Admin panel is filled with sample data (`src/demo/fixtures.ts`): about 20 invented players, settled matches
+  in both games, 6 Disputed matches and 3 Help requests, an Admin log of two pages, and three Admins. Times are
+  relative to page load. The visitor's own matches (#1001 to #1003) open at `/match/live?match=<id>`.
+- Claims, Rulings, closing Help requests, Voids and appointing or removing Admins work and add Admin log rows.
+  The rules in `src/demo/cases.ts` follow `backend/app/cases.py` and `admin.py`; if those change, change it too.
+  `e2e/demo.spec.ts` checks the data and the rules without a browser.
+- Screenshots are drawn cards made in the browser (`src/demo/screenshots.ts`), not game captures.
 - The appearance and reward rules live in `src/demo/appearanceRules.ts`, shared with the Playwright mock
   (`e2e/mock.ts`). If `backend/app/rewards.py` changes its rules, change that file too.
 
