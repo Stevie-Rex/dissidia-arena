@@ -115,10 +115,11 @@ owner's test server.
 
 ### Demo mode (no backend)
 For screenshots, videos and showing the site to people. Nothing else needs to run: no Flask, MariaDB or Discord.
+Run these from `frontend/`:
 ```bash
-cd frontend && npm run demo                               # site on http://localhost:5173, signed in as the Master
-cd frontend && npm run build:demo                         # static build in frontend/dist-demo
-npx vite preview --outDir dist-demo                       # serve that build (from frontend/)
+npm run demo                                              # site on http://localhost:5173, signed in as the Master
+npm run build:demo                                        # static build in frontend/dist-demo
+npx vite preview --outDir dist-demo                       # serve that build
 ```
 - `frontend/.env.demo` sets `VITE_DEMO=1`. With it, `request()` and `upload()` in `src/lib/api.ts` call the fake
   server in `src/demo/server.ts` instead of `/api`. Nothing else in the app knows about demo mode, and a normal

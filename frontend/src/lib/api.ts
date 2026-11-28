@@ -341,7 +341,14 @@ export class ApiError extends Error {
  * Demo mode (`npm run demo`): every call goes to an in-memory fake server instead of Flask. This is the only
  * place that knows. A normal build replaces VITE_DEMO with undefined, so the import and src/demo drop out.
  */
-const demo = import.meta.env.VITE_DEMO === '1' ? import('../demo/server') : null
+const demo =
+  import.meta.env.VITE_DEMO === '1'
+    ? import('../demo/server').catch((e: unknown) => {
+        // Every call fails after this, so the site looks signed out: say why.
+        console.error('Demo mode: the fake server failed to load. Reload the page, or rebuild the demo.', e)
+        throw e
+      })
+    : null
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = demo

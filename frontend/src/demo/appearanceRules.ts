@@ -77,7 +77,7 @@ export function checkChanges(changes: unknown, wins: number): Checked {
         }
       }
       clean[field] = [...value]
-    } else if (field in ALLOWED) {
+    } else if (Object.hasOwn(ALLOWED, field)) {
       const allowed = ALLOWED[field as keyof typeof ALLOWED]
       if (typeof value !== 'string' || !allowed.includes(value)) {
         const sorted = [...allowed].sort().map((v) => `'${v}'`)
