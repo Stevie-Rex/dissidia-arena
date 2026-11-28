@@ -337,13 +337,28 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Demo mode (`npm run demo`): every call goes to an in-memory fake server instead of Flask. This is the only
+ * place that knows. A normal build replaces VITE_DEMO with undefined, so the import and src/demo drop out.
+ */
+const demo =
+  import.meta.env.VITE_DEMO === '1'
+    ? import('../demo/server').catch((e: unknown) => {
+        // Every call fails after this, so the site looks signed out: say why.
+        console.error('Demo mode: the fake server failed to load. Reload the page, or rebuild the demo.', e)
+        throw e
+      })
+    : null
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`/api${path}`, {
-    method,
-    credentials: 'same-origin',
-    headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  })
+  const res = demo
+    ? await (await demo).demoFetch(method, path, body)
+    : await fetch(`/api${path}`, {
+        method,
+        credentials: 'same-origin',
+        headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      })
   if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => null))
   return (res.status === 204 ? undefined : await res.json()) as T
 }
@@ -352,12 +367,14 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 async function upload<T>(path: string, file: File): Promise<T> {
   const form = new FormData()
   form.append('file', file)
-  const res = await fetch(`/api${path}`, {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: { 'X-Arena-Upload': '1' }, // no Content-Type: the browser adds it, with the multipart boundary
-    body: form,
-  })
+  const res = demo
+    ? await (await demo).demoUpload(path, file)
+    : await fetch(`/api${path}`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'X-Arena-Upload': '1' }, // no Content-Type: the browser adds it, with the multipart boundary
+        body: form,
+      })
   if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => null))
   return (await res.json()) as T
 }
@@ -409,8 +426,8 @@ export const api = {
   removeAdmin: (userId: number, reason: string) =>
     request<{ admins: AdminInfo[] }>('POST', `/admin/admins/${userId}/remove`, { reason }),
 
-  /** Full-page redirect into Discord's OAuth flow; comes back to `next`. */
-  discordLoginUrl: (next: string) => `/api/auth/discord/login?next=${encodeURIComponent(next)}`,
+  /** Full-page redirect into Discord's OAuth flow; comes back to `next`. The demo just reloads `next`, signed in again. */
+  discordLoginUrl: (next: string) => (demo ? next : `/api/auth/discord/login?next=${encodeURIComponent(next)}`),
 }
 
 /** Human-readable message from an API error body ({ error, message }). */
