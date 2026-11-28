@@ -21,6 +21,7 @@
   --ui-gold: var(--rift-gold);
   --ui-cosmos: var(--rift-cosmos);
   --ui-chaos: var(--rift-chaos);
+  --ui-win: var(--rift-win);
   --ui-font-body: var(--rift-font-body);
 }
 
@@ -36,6 +37,7 @@
   --ui-gold: var(--win-cursor);
   --ui-cosmos: var(--win-cosmos);
   --ui-chaos: var(--win-chaos);
+  --ui-win: var(--win-hp);
   --ui-font-body: var(--menu-family);
 }
 
@@ -84,6 +86,7 @@
   --color-chaos-line: var(--ui-chaos-line);
   /* Live / alerts */
   --color-violet: var(--ui-chaos);
+  --color-win: var(--ui-win);
 }
 
 html,

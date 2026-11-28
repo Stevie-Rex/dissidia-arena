@@ -65,7 +65,8 @@ def read_log():
     actor: int | str | None = request.args.get("actor") or None
     if actor is not None and actor != admin_log.SYSTEM:
         if not actor.isdigit():
-            raise mm.MatchmakingError("validation", "actor must be a player ID or system", 400)
+            why = "actor must be a player ID or system"
+            raise mm.MatchmakingError("validation", why, 400, {"actor": why})
         actor = int(actor)
     return jsonify(admin_log.page(page, action=request.args.get("action") or None, actor=actor))
 

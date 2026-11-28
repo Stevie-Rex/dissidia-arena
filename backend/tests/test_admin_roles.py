@@ -294,6 +294,7 @@ def test_the_admin_log_refuses_an_actor_that_is_not_a_player_id_or_system(master
     res = log(master[1], actor="kefka")
     assert res.status_code == 400
     assert res.get_json()["error"] == "validation"
+    assert "actor" in res.get_json()["fields"]
 
 
 def test_the_admin_log_cannot_be_edited_or_deleted(master):
