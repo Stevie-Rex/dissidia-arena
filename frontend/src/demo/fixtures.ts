@@ -578,7 +578,11 @@ export function sampleData(now: number): SampleData {
     })
     const confirmed = m.messages.find((msg) => msg.text === 'Result confirmed.')!
     confirmed.text = 'Result confirmed automatically after 2 hours.'
-    const earlier = (iso: string) => new Date(new Date(iso).getTime() - 2 * HOUR * 60_000).toISOString()
+    // The worker confirms within seconds of the deadline: move the match earlier so its last game was
+    // reported exactly 2 hours before the confirmation.
+    const lastGame = Math.max(...m.messages.filter((msg) => msg.from === null && msg.text.startsWith('Game ')).map((msg) => Date.parse(msg.at)))
+    const shift = 2 * HOUR * 60_000 - (Date.parse(confirmed.at) - lastGame)
+    const earlier = (iso: string) => new Date(Date.parse(iso) - shift).toISOString()
     for (const msg of m.messages) if (msg !== confirmed) msg.at = earlier(msg.at)
     m.createdAt = earlier(m.createdAt)
   }

@@ -256,13 +256,14 @@ test('a reported result nobody answered confirms itself at its deadline, as the 
   expect((await call<HelpRequestCase>(createDemoServer(), 'GET', '/admin/help-requests/3')).body.match.canVoid).toBe(true)
 })
 
-test('an auto-confirmed result was reported more than 2 hours before it confirmed', async () => {
+test('an auto-confirmed result confirmed 2 hours after its last game was reported', async () => {
   // Help request 4 is about match 1006, which confirmed itself; its page shows the match chat.
   const server = createDemoServer()
   const { match } = (await call<HelpRequestCase>(server, 'GET', '/admin/help-requests/4')).body
   const at = (prefix: string) => Date.parse(match.messages.filter((m) => m.from === null && m.text.startsWith(prefix)).at(-1)!.at)
   const confirmedAt = at('Result confirmed automatically')
-  expect(confirmedAt - at('Game ')).toBeGreaterThanOrEqual(2 * 60 * 60_000)
+  // The worker ticks every few seconds, so the result confirms at its deadline: 2 hours after the last game.
+  expect(confirmedAt - at('Game ')).toBe(2 * 60 * 60_000)
   const log = (await call<AdminLogPage>(server, 'GET', '/admin/log?page=1')).body.entries
   expect(Date.parse(log.find((e) => e.action === 'auto_confirm' && e.matchId === 1006)!.at)).toBe(confirmedAt)
 })
