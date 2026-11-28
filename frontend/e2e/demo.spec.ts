@@ -243,3 +243,34 @@ test('the sample players are invented, with placeholder Discord IDs and no outsi
     expect(p.avatarUrl).toBe('')
   }
 })
+
+test('a reported result nobody answered confirms itself at its deadline, as the server worker does', async () => {
+  // Loaded 3 hours ago, so match 3002 (reported 90 minutes before load) is past its 2-hour window.
+  const server = createDemoServer(Date.now() - 3 * 60 * 60_000)
+  const help = (await call<HelpRequestCase>(server, 'GET', '/admin/help-requests/3')).body
+  expect(help.match).toMatchObject({ status: 'completed', canVoid: false })
+  expect(await lastLog(server)).toMatchObject({ action: 'auto_confirm', matchId: 3002, actor: null })
+  expect(await call(server, 'POST', '/admin/matches/3002/void', { reason: 'x' })).toMatchObject({ status: 409, body: { error: 'bad_status' } })
+
+  // Inside the window, Void is still on offer.
+  expect((await call<HelpRequestCase>(createDemoServer(), 'GET', '/admin/help-requests/3')).body.match.canVoid).toBe(true)
+})
+
+test('an auto-confirmed result was reported more than 2 hours before it confirmed', async () => {
+  // Help request 4 is about match 1006, which confirmed itself; its page shows the match chat.
+  const server = createDemoServer()
+  const { match } = (await call<HelpRequestCase>(server, 'GET', '/admin/help-requests/4')).body
+  const at = (prefix: string) => Date.parse(match.messages.filter((m) => m.from === null && m.text.startsWith(prefix)).at(-1)!.at)
+  const confirmedAt = at('Result confirmed automatically')
+  expect(confirmedAt - at('Game ')).toBeGreaterThanOrEqual(2 * 60 * 60_000)
+  const log = (await call<AdminLogPage>(server, 'GET', '/admin/log?page=1')).body.entries
+  expect(Date.parse(log.find((e) => e.action === 'auto_confirm' && e.matchId === 1006)!.at)).toBe(confirmedAt)
+})
+
+test('routes the demo has not built are a 404 signed in or out', async () => {
+  const server = createDemoServer()
+  expect((await call(server, 'GET', '/admin/not-built')).status).toBe(404)
+  await call(server, 'POST', '/auth/logout')
+  expect((await call(server, 'GET', '/admin/not-built')).status).toBe(404)
+  expect((await call(server, 'GET', '/admin/cases')).status).toBe(401)
+})

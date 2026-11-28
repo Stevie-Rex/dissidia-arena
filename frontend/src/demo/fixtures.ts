@@ -87,6 +87,8 @@ export interface DemoMatch {
   finishedAt: string | null
   disputedAt: string | null
   replayUnfinished: boolean
+  /** While reported: when the result confirms itself unless the opponent confirms or disputes first. */
+  confirmDeadline: string | null
   /** The live dispute's games and reason (null on a match that was never disputed). */
   dispute: { games: number[]; reason: string | null } | null
   statements: Record<number, DisputeStatement>
@@ -253,6 +255,7 @@ export function sampleData(now: number): SampleData {
       finishedAt: ['completed', 'voided', 'cancelled'].includes(status) ? at(minutesAgo) : null,
       disputedAt: null,
       replayUnfinished: false,
+      confirmDeadline: status === 'reported' ? at(minutesAgo - 2 * HOUR) : null,
       dispute: null,
       statements: {},
       screenshots: [],
@@ -279,6 +282,7 @@ export function sampleData(now: number): SampleData {
   ): DemoMatch {
     const m = plain(id, game, platform, a, b, winners, 'reported', minutesAgo + 10, chat, b)
     m.status = 'disputed'
+    m.confirmDeadline = null
     m.endedBy = a
     m.disputedAt = m.finishedAt = at(minutesAgo)
     m.dispute = { games: disputedGames, reason }
@@ -404,10 +408,10 @@ export function sampleData(now: number): SampleData {
       [[13, 'GG'], [7, 'You know that summon trick is banned, right?']],
     ),
     disputed(
-      2003, 'nt', 'PC', 8, 19, [19, 8, 19], [2, 3],
+      2003, 'nt', 'PC', 8, 19, [19, 19], [2],
       'Bram reported game 2 as his win, but I won it.',
       [
-        'I won game 2 with a last-second HP attack. Bram reported it as his, then game 3 too, before I could check.',
+        'I won game 2 with a last-second HP attack. Bram reported it as his before I could check, which ended the match 2-0.',
         'Game 2 was mine, the replay on my side shows a trade where I landed first.',
       ],
       26 * HOUR,
@@ -552,7 +556,7 @@ export function sampleData(now: number): SampleData {
       log(rulingAt + 30, VISITOR_ID, 'release_claim', 'Released the Claim.', { matchId: m.id, targetId: VISITOR_ID })
     }
     log(rulingAt + 45, r.byId, 'claim', 'Claimed the case.', { matchId: m.id })
-    const details: Record<string, unknown> = { outcome: r.outcome, winnerId: m.winner, claimedById: r.byId }
+    const details: Record<string, unknown> = { outcome: r.outcome, winnerId: r.outcome === 'replay' ? null : m.winner, claimedById: r.byId }
     if (r.outcome === 'overturn') details.corrections = [{ n: m.games.length, from: m.b, to: m.a }]
     if (r.outcome === 'replay') Object.assign(details, { fromGame: m.games.length, deadline: at(rulingAt - 48 * HOUR) })
     log(rulingAt, r.byId, 'ruling', r.reason, { matchId: m.id, details })
@@ -574,6 +578,9 @@ export function sampleData(now: number): SampleData {
     })
     const confirmed = m.messages.find((msg) => msg.text === 'Result confirmed.')!
     confirmed.text = 'Result confirmed automatically after 2 hours.'
+    const earlier = (iso: string) => new Date(new Date(iso).getTime() - 2 * HOUR * 60_000).toISOString()
+    for (const msg of m.messages) if (msg !== confirmed) msg.at = earlier(msg.at)
+    m.createdAt = earlier(m.createdAt)
   }
   log(4 * DAY - 10, VISITOR_ID, 'void_match', 'Sable\'s emulator kept crashing on load; neither of us could play.', { matchId: 1003, details: { from: 'active' } })
   log(3 * DAY, 2, 'void_match', 'Rafa Lindo vanished after game 1 and never came back.', { matchId: 1015, details: { from: 'active' } })

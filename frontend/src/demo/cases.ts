@@ -402,6 +402,24 @@ export function rule(s: DemoState, m: DemoMatch, user: Viewer, outcome: unknown,
   record(s, 'ruling', r, { actor: user, matchId: m.id, details: { outcome, winnerId: m.winner, claimedById: claimedBy, ...done } })
 }
 
+/**
+ * lifecycle._auto_confirm, which the server's worker runs: a reported result nobody confirmed or disputed by its
+ * deadline stands. The demo has no worker, so the server runs this before each request.
+ */
+export function advance(s: DemoState) {
+  for (const m of s.matches.filter((x) => x.status === 'reported' && x.confirmDeadline && Date.parse(x.confirmDeadline) <= Date.now())) {
+    complete(m, 'Result confirmed automatically after 2 hours.')
+    m.confirmDeadline = null
+    const sc = score(m)
+    const loser = m.winner === m.a ? m.b : m.a
+    record(s, 'auto_confirm', "The opponent didn't confirm or dispute the reported result within 2 hours.", {
+      matchId: m.id,
+      targetId: m.reportedBy === m.a ? m.b : m.a,
+      details: { winnerId: m.winner, reportedById: m.reportedBy, score: `${sc[m.winner!]}-${sc[loser]}` },
+    })
+  }
+}
+
 /** cases.void_open: an Admin Voids a match that is still open. Not a Ruling. */
 export function voidOpen(s: DemoState, m: DemoMatch, user: Viewer, reason: unknown) {
   requireStatus(m, ...OPEN_STATUSES)
@@ -609,7 +627,7 @@ export function matchDict(s: DemoState, m: DemoMatch, viewer: Viewer): Match {
     region: m.region,
     status: m.status,
     acceptDeadline: m.createdAt,
-    confirmDeadline: null,
+    confirmDeadline: m.status === 'reported' ? m.confirmDeadline : null,
     replayDeadline: null,
     replayNotFinished: m.status === 'disputed' && m.replayUnfinished,
     createdAt: m.createdAt,

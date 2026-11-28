@@ -31,7 +31,21 @@ const notJson: Reply = { status: 415, body: { error: 'unsupported_media_type', m
 const forbidden = () => new Refused('forbidden', "you don't have access to this", 403)
 
 /** Routes past the public ones that this server answers, so the rest are a 404 whether or not you're signed in. */
-const KNOWN = /^\/(me|me\/appearance|queue|matches\/\d+(\/help)?|admin\/.+)$/
+const KNOWN = new RegExp(
+  '^/(' +
+    [
+      'me',
+      'me/appearance',
+      'queue',
+      'matches/\\d+(/help)?',
+      'admin/(cases|log|players|admins|step-down)',
+      'admin/disputes/\\d+(/(claim|release|takeover|ruling))?',
+      'admin/help-requests/\\d+(/(claim|release|takeover|close))?',
+      'admin/matches/\\d+/void',
+      'admin/admins/\\d+/remove',
+    ].join('|') +
+    ')$',
+)
 
 /**
  * A fresh fake server: the sample data with times relative to `now`, and the visitor signed in as the Master.
@@ -220,6 +234,7 @@ export function createDemoServer(now = Date.now()) {
     }
 
     try {
+      cases.advance(data)
       return matchOrAdmin(method, url.pathname, url.searchParams, body) ?? notFound
     } catch (e) {
       if (!(e instanceof Refused)) throw e
