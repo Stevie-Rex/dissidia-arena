@@ -44,7 +44,8 @@ def entries(
     limit: int = PAGE_SIZE, offset: int = 0, *, action: str | None = None, actor: int | str | None = None
 ) -> list[dict]:
     """Entries newest first, with the actor's and target's names and whether the match has a case
-    page (one query each for the names and the matches). action narrows them to one action; actor to one player's ID, or SYSTEM for system actions."""
+    page (one query each for the names and the matches). action narrows them to one action; actor to
+    one player's ID, or SYSTEM for system actions."""
     q = select(AdminLogEntry).order_by(AdminLogEntry.id.desc()).limit(limit).offset(offset)
     if action is not None:
         q = q.where(AdminLogEntry.action == action)
