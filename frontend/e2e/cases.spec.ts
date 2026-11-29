@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { Role } from '../src/lib/api'
-import { mockApi, modeName } from './mock'
+import { inInterface, mockApi, modeName } from './mock'
 
 // The signed-in tester is user 1. Ashe (7) reported a 2-1 win over Rival (2), who disputed game 3.
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
@@ -61,14 +61,6 @@ async function onCase(page: Page, role: Role, start: Record<string, unknown>, ex
 }
 
 const status = (page: Page) => page.getByRole('region', { name: 'Case status' })
-
-/** A route for onCase's `extraRoutes`: shows the page in this interface. */
-const inInterface = async (page: Page, ui: 'rift' | 'classic', mode: 'chaos' | 'cosmos' = 'chaos') => {
-  await page.route('**/api/me/appearance', (r) =>
-    r.fulfill(json({ preferences: { interface: ui, window_theme: 'classic', menu_font: 'auto', cursor: 'glove', window_rgb: [6, 10, 26], rift_mode: mode },
-      ranked_wins: 60, ranked_losses: 0, unlocks: ['classic_interface'], rewards: [], next: null })),
-  )
-}
 
 test('another Admin sees "Being handled" and no resolve buttons', async ({ page }) => {
   await onCase(page, 'admin', theCase({ claim: { by: ref(8, 'Kefka'), at: new Date(Date.now() - 20 * 60_000).toISOString(), byYou: false } }))

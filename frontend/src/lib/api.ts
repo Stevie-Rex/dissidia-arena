@@ -139,6 +139,21 @@ export interface EarlierDispute {
   ruling: (Ruling & { by: PlayerRef | null }) | null
 }
 
+/** One Help request a player made on the match being looked at. `current` marks the one the page is showing. */
+export interface HelpStatement {
+  helpRequestId: number
+  text: string
+  at: string
+  current: boolean
+}
+
+/** Help requests a player filed on any match, newest first (closedAt is null while one is open). */
+export interface HelpRecord {
+  asked: number
+  open: number
+  requests: { helpRequestId: number; matchId: number; game: GameId; at: string; closedAt: string | null }[]
+}
+
 /** The Help request page: the request, and the match it is about. Players are referred to by user ID. */
 export interface HelpRequestCase extends Omit<HelpRequestSummary, 'players'> {
   players: [string, string]
@@ -159,6 +174,11 @@ export interface HelpRequestCase extends Omit<HelpRequestSummary, 'players'> {
   closed: { by: PlayerRef | null; at: string; reason: string } | null
   playedIn: boolean
   canAct: boolean
+  /** Keyed by user ID, with both players always there; each list is oldest first. */
+  statements: Record<string, HelpStatement[]>
+  /** Keyed by the user who uploaded them, from every dispute on the match. */
+  screenshots: Record<string, Screenshot[]>
+  records: Record<string, HelpRecord>
 }
 
 /** The case page. Players are referred to by user ID, unlike the players' own view. */

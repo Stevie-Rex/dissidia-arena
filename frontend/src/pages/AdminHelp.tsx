@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import {
   BackToCases,
   CaseSection,
@@ -10,16 +10,19 @@ import {
   GamesTable,
   MatchChat,
   PlayedInNote,
+  PlayerColumns,
+  PlayerScreenshots,
 } from '../components/admin/CaseLayout'
 import RoleGate from '../components/RoleGate'
 import { Btn, Sub } from '../components/ui'
-import { MAX_REASON, api, errorMessage, type HelpRequestCase } from '../lib/api'
+import { GAMES } from '../data/mock'
+import { MAX_REASON, api, errorMessage, type CasePlayer, type HelpRecord, type HelpRequestCase, type HelpStatement } from '../lib/api'
 import { FIELD, cx } from '../lib/format'
 import { useDraft } from '../lib/useDraft'
 import { useApp } from '../state/AppState'
 import { Alert } from './AdminCases'
 
-/** A Help request: what the player asked, the match, and the Admin's controls (Claim, close, Void). */
+/** A Help request: the match, what its players asked, and the Admin's controls (Claim, close, Void). */
 export function HelpRequestPage() {
   return (
     <RoleGate allow={['admin', 'master']} who="Admins">
@@ -54,20 +57,22 @@ function HelpRequestLoader() {
 
   // A failed reload rejects, so the action that asked for it shows the error (see run in HelpRequestView).
   const reload = useCallback(() => api.helpRequest(id).then(accept), [id, accept])
+  // Following a record to another request changes :id first: the one we left must not show under the new address.
+  const shown = data?.helpRequestId === id ? data : null
 
   return (
     <div className="flex flex-col gap-4">
       <BackToCases />
-      {!data && <h2 className="m-0 text-xl font-semibold">Help request</h2>}
-      {error && !data && <Alert>{error}</Alert>}
-      {!data && !error && <Sub>Loading…</Sub>}
+      {!shown && <h2 className="m-0 text-xl font-semibold">Help request</h2>}
+      {error && !shown && <Alert>{error}</Alert>}
+      {!shown && !error && <Sub>Loading…</Sub>}
       {/* keyed so moving to another request starts its forms afresh */}
-      {data && <HelpRequestView key={data.helpRequestId} data={data} onChange={accept} reload={reload} />}
+      {shown && <HelpRequestView key={shown.helpRequestId} data={shown} onChange={accept} reload={reload} />}
     </div>
   )
 }
 
-/** The request in the order an Admin reads it: summary, the match, what was asked and the chat, with the forms beside them. */
+/** The request in the order an Admin reads it: summary, evidence, chat and records, with the forms beside them. */
 function HelpRequestView({
   data,
   onChange,
@@ -163,17 +168,27 @@ function HelpRequestView({
           <GamesTable games={match.games} name={name} />
         </CaseSection>
 
-        <CaseSection title="Request">
-          <b className="text-sm">{data.askedBy.displayName} asked for help</b>
-          <span className="wrap-anywhere whitespace-pre-wrap text-sm">
-            <q>{data.message}</q>
-          </span>
-          <Sub>
-            <time dateTime={data.askedAt}>{new Date(data.askedAt).toLocaleString()}</time>
-          </Sub>
+        <CaseSection title="Statements">
+          <PlayerColumns players={match.players} heading={(p) => p.displayName}>
+            {(p) => <Said player={p} statements={data.statements[p.id]} />}
+          </PlayerColumns>
+        </CaseSection>
+
+        <CaseSection title="Screenshots">
+          {Object.values(data.screenshots).flat().length === 0 ? (
+            <span className="text-sm text-muted">No Screenshots attached.</span>
+          ) : (
+            <PlayerScreenshots players={match.players} screenshots={data.screenshots} />
+          )}
         </CaseSection>
 
         <MatchChat messages={match.messages} name={name} />
+
+        <CaseSection title="Help request records">
+          {match.players.map((p) => (
+            <Record key={p.id} player={p} record={data.records[p.id]} current={data.helpRequestId} />
+          ))}
+        </CaseSection>
       </div>
 
       {(showClose || match.canVoid || !open) && (
@@ -207,6 +222,53 @@ function HelpRequestView({
             />
           )}
         </CaseSide>
+      )}
+    </div>
+  )
+}
+
+/** What one player has asked on this match, oldest first. */
+function Said({ player, statements }: { player: CasePlayer; statements: HelpStatement[] }) {
+  if (statements.length === 0)
+    return <span className="wrap-anywhere text-sm text-muted">{player.displayName} hasn't asked for help on this match.</span>
+  return (
+    <ol className="m-0 flex list-none flex-col gap-3 p-0">
+      {statements.map((s) => (
+        <li key={s.helpRequestId} className="flex flex-col gap-0.5">
+          <span className="wrap-anywhere whitespace-pre-wrap text-sm">
+            <q>{s.text}</q>
+          </span>
+          <Sub>
+            <time dateTime={s.at}>{new Date(s.at).toLocaleString()}</time>
+            {s.current && <b className="text-gold-note"> · This request</b>}
+          </Sub>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+/** How often a player asks for help, with a link to each of their other requests. */
+function Record({ player, record, current }: { player: CasePlayer; record: HelpRecord; current: number }) {
+  const others = record.requests.filter((r) => r.helpRequestId !== current)
+  return (
+    <div className="flex flex-col gap-1">
+      <b className="wrap-anywhere text-sm">{player.displayName}</b>
+      <span className="text-sm">
+        {record.asked === 0
+          ? 'Has never asked for help.'
+          : `Asked for help ${record.asked} ${record.asked === 1 ? 'time' : 'times'}${record.open ? `, ${record.open} still open` : ''}.`}
+      </span>
+      {others.length > 0 && (
+        <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+          {others.map((r) => (
+            <li key={r.helpRequestId} className="text-xs text-fg-dim">
+              <Link to={`/admin/help-requests/${r.helpRequestId}`} className="hover:text-crystal-soft">
+                Match #{r.matchId} · {GAMES[r.game].name} · {r.closedAt ? 'Closed' : 'Open'}
+              </Link>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   )

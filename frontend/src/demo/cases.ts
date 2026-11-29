@@ -15,6 +15,7 @@ import type {
   CasePlayer,
   CaseSummary,
   DisputeRecord,
+  HelpRecord,
   HelpRequestCase,
   HelpRequestSummary,
   Match,
@@ -536,11 +537,35 @@ function disputeRecord(s: DemoState, user: number): DisputeRecord {
   return { filed: disputes.length, outcomes, disputes }
 }
 
+/** screenshots.for_admins: every Screenshot on the match, keyed by the player who uploaded it. */
+function screenshotsForAdmins(s: DemoState, m: DemoMatch) {
+  const shots: Record<string, Screenshot[]> = {}
+  for (const shot of m.screenshots) (shots[shot.by] ??= []).push(screenshotDict(s, shot))
+  return shots
+}
+
+/** cases._help_statements: what each player asked on this match, oldest first. */
+function helpStatements(s: DemoState, shown: DemoHelpRequest, m: DemoMatch): HelpRequestCase['statements'] {
+  const said = (user: number) =>
+    s.helpRequests
+      .filter((h) => h.matchId === m.id && h.by === user)
+      .sort((x, y) => x.at.localeCompare(y.at) || x.id - y.id)
+      .map((h) => ({ helpRequestId: h.id, text: h.message, at: h.at, current: h.id === shown.id }))
+  return { [m.a]: said(m.a), [m.b]: said(m.b) }
+}
+
+/** cases.help_record: Help requests a player filed on any match, newest first. */
+function helpRecord(s: DemoState, user: number): HelpRecord {
+  const requests = s.helpRequests
+    .filter((h) => h.by === user)
+    .sort((x, y) => y.at.localeCompare(x.at) || y.id - x.id)
+    .map((h) => ({ helpRequestId: h.id, matchId: h.matchId, game: findMatch(s, h.matchId)!.game, at: h.at, closedAt: h.closed?.at ?? null }))
+  return { asked: requests.length, open: requests.filter((r) => r.closedAt === null).length, requests }
+}
+
 /** The case page (cases.case_dict). */
 export function caseDict(s: DemoState, m: DemoMatch, viewer: Viewer): Case {
   const sc = score(m)
-  const shots: Record<string, Screenshot[]> = {}
-  for (const shot of m.screenshots) (shots[shot.by] ??= []).push(screenshotDict(s, shot))
   return {
     ...summary(s, m, viewer),
     status: m.status,
@@ -556,7 +581,7 @@ export function caseDict(s: DemoState, m: DemoMatch, viewer: Viewer): Case {
       by: m.endedBy,
       statements: Object.fromEntries(Object.entries(m.statements)),
       round: m.earlierDisputes.length,
-      screenshots: shots,
+      screenshots: screenshotsForAdmins(s, m),
     },
     messages: m.messages.map((x) => ({ ...x })),
     earlierDisputes: m.earlierDisputes.map((d) => ({
@@ -597,6 +622,9 @@ export function helpCaseDict(s: DemoState, h: DemoHelpRequest, viewer: Viewer): 
     closed: h.closed && { by: ref(s, h.closed.byId), at: h.closed.at, reason: h.closed.reason },
     playedIn: playedIn(m, viewer),
     canAct: canAct(s, h, viewer),
+    statements: helpStatements(s, h, m),
+    screenshots: screenshotsForAdmins(s, m),
+    records: { [m.a]: helpRecord(s, m.a), [m.b]: helpRecord(s, m.b) },
   }
 }
 

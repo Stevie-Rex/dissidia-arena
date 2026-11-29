@@ -11,9 +11,10 @@ import {
   GamesTable,
   MatchChat,
   PlayedInNote,
+  PlayerColumns,
+  PlayerScreenshots,
 } from '../components/admin/CaseLayout'
 import RoleGate from '../components/RoleGate'
-import { ScreenshotList } from '../components/Screenshots'
 import { Btn, Card, Select, Sub } from '../components/ui'
 import { GAMES } from '../data/mock'
 import {
@@ -323,31 +324,17 @@ function CaseView({ data, onChange }: { data: Case; onChange: (c: Case) => void 
               </span>
             </>
           )}
-          <div className="@container">
-            <div className="grid gap-3 @lg:grid-cols-2">
-              {data.players.map((p) => (
-                <div key={p.id} className="flex min-w-0 flex-col gap-1 border-l-2 border-line-strong pl-3">
-                  <h3 className="wrap-anywhere m-0 text-sm font-semibold">{p.displayName}'s side</h3>
-                  <span className="wrap-anywhere whitespace-pre-wrap text-sm">
-                    {data.dispute.statements[p.id]?.text ?? `${p.displayName} has not added their side.`}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
+          <PlayerColumns players={data.players} heading={(p) => `${p.displayName}'s side`}>
+            {(p) => (
+              <span className="wrap-anywhere whitespace-pre-wrap text-sm">
+                {data.dispute.statements[p.id]?.text ?? `${p.displayName} has not added their side.`}
+              </span>
+            )}
+          </PlayerColumns>
         </CaseSection>
 
         <CaseSection title="Screenshots">
-          {data.players.map((p) => (
-            <div key={p.id} className="flex flex-col gap-1">
-              <h3 className="wrap-anywhere m-0 text-sm font-semibold">{p.displayName}</h3>
-              <ScreenshotList
-                shots={data.dispute.screenshots[p.id] ?? []}
-                owner={p.displayName}
-                currentRound={data.dispute.round}
-              />
-            </div>
-          ))}
+          <PlayerScreenshots players={data.players} screenshots={data.dispute.screenshots} currentRound={data.dispute.round} />
         </CaseSection>
 
         <MatchChat messages={data.messages} name={name} />
