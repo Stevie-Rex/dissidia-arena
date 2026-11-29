@@ -370,11 +370,13 @@ test('on desktop the close and Void forms stay usable with the evidence scrolled
   const base = helpPage(holding)
   await asAdmin(page, 'admin', { ...base, match: { ...base.match,
     messages: Array.from({ length: 40 }, (_, i) => ({ id: i + 1, from: 2, text: `Message ${i + 1}`, at: '2026-11-21T10:30:00Z' })) },
-    message: 'Rival left and is not answering. '.repeat(15) })
+    statements: { 1: [said(5, 'Rival left and is not answering. '.repeat(15), true)], 2: [] } })
   await page.goto('/admin/help-requests/5')
   const last = page.getByRole('region', { name: 'Help request records' })
   await expect(last).toBeVisible() // loaded, so there is something to scroll
   await expect(last).not.toBeInViewport()
+  // A web font arriving late can shorten the page, which would move a window scrolled to its end.
+  await page.evaluate(() => document.fonts.ready)
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
   await expect(last).toBeInViewport()
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
