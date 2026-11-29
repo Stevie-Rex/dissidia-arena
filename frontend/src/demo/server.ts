@@ -170,7 +170,12 @@ export function createDemoServer(now = Date.now()) {
     if (method === 'GET' && path === '/admin/log') {
       need(isAdmin)
       const n = Math.max(1, Number.parseInt(params.get('page') ?? '1', 10) || 1)
-      return ok(cases.logPage(data, n, { action: params.get('action') ?? undefined, actor: params.get('actor') ?? undefined }))
+      const actor = params.get('actor') || undefined
+      if (actor && actor !== 'system' && !/^[0-9]{1,10}$/.test(actor)) {
+        const why = 'actor must be a player ID or system'
+        throw new Refused('validation', why, 400, { actor: why })
+      }
+      return ok(cases.logPage(data, n, { action: params.get('action') ?? undefined, actor }))
     }
     if (method === 'POST' && path === '/admin/step-down') {
       need(isAdmin)

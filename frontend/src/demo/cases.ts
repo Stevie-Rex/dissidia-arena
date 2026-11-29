@@ -130,8 +130,7 @@ function recordCase(s: DemoState, c: AnyCase, action: string, reason: string, ac
   })
 }
 
-/** admin_log.page: newest first, 50 a page, pages from 1. */
-/** Like the server: the filters apply before paging. actor is a player's ID, or "system". */
+/** admin_log.page: newest first, 50 a page, pages from 1. The filters apply before paging; actor is a player's ID, or "system". */
 export function logPage(s: DemoState, n: number, { action, actor }: AdminLogFilters = {}): AdminLogPage {
   const newest = [...s.log]
     .filter((e) => (!action || e.action === action) && (!actor || String(e.actorId ?? 'system') === actor))
@@ -142,6 +141,7 @@ export function logPage(s: DemoState, n: number, { action, actor }: AdminLogFilt
     actor: e.actorId === null ? null : (ref(s, e.actorId) ?? { id: e.actorId, displayName: 'Unknown player' }),
     action: e.action,
     matchId: e.matchId,
+    hasCase: s.matches.some((m) => m.id === e.matchId && wasDisputed(m)),
     target: e.targetId === null ? null : (ref(s, e.targetId) ?? { id: e.targetId, displayName: 'Unknown player' }),
     reason: e.reason,
     details: e.details,

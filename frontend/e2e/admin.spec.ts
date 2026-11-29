@@ -11,11 +11,11 @@ const kefka = { id: 8, discordId: '8', username: 'kefka', displayName: 'Kefka', 
 
 const LOG = {
   entries: [
-    { id: 2, actor: { id: 1, displayName: 'Tester' }, action: 'appoint_admin', matchId: null, target: { id: 8, displayName: 'Kefka' },
+    { id: 2, actor: { id: 1, displayName: 'Tester' }, action: 'appoint_admin', matchId: null, hasCase: false, target: { id: 8, displayName: 'Kefka' },
       reason: 'Runs the NT community', details: {}, at: '2026-11-21T12:00:00Z' },
-    { id: 1, actor: null, action: 'auto_confirm', matchId: 42, target: { id: 2, displayName: 'Rival' },
+    { id: 1, actor: null, action: 'auto_confirm', matchId: 42, hasCase: false, target: { id: 2, displayName: 'Rival' },
       reason: "The opponent didn't confirm or dispute within 2 hours.", details: {}, at: '2026-11-21T11:00:00Z' },
-    { id: 0, actor: null, action: 'purge_screenshots', matchId: 30, target: null,
+    { id: 0, actor: null, action: 'purge_screenshots', matchId: 30, hasCase: true, target: null,
       reason: 'Deleted 2 dispute screenshots, 90 days after the final Ruling.', details: { count: 2 }, at: '2026-11-20T11:00:00Z' },
   ],
   page: 1,
@@ -108,8 +108,9 @@ test('Admins read the Admin log, page by page', async ({ page }) => {
   await expect(appoint).toContainText('Runs the NT community')
   await expect(confirm).toContainText('System')
   await expect(confirm).toContainText('Auto-confirm')
-  await expect(confirm.getByRole('link', { name: 'Match #42' })).toHaveAttribute('href', '/admin/cases/42')
-  await expect(purge.getByRole('link', { name: 'Match #30' })).toBeVisible()
+  await expect(confirm).toContainText('Match #42')
+  await expect(confirm.getByRole('link', { name: 'Match #42' })).toHaveCount(0) // never disputed, so no case page
+  await expect(purge.getByRole('link', { name: 'Match #30' })).toHaveAttribute('href', '/admin/cases/30')
   await expect(purge.getByRole('link')).toHaveCount(1) // no target player
   expect((await new AxeBuilder({ page }).include('main').analyze()).violations).toEqual([])
 
@@ -154,6 +155,24 @@ test('Admins filter the Admin log by action and by Admin, on the server', async 
   await page.reload() // the filters live in the address, so they survive a reload and the back button
   await expect(actor).toHaveValue('system')
   await expect(entries).toHaveCount(2)
+})
+
+test('the Admin log pages wait for the entries of the chosen filters', async ({ page }) => {
+  await signedInAs(page, 'admin')
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  await page.route('**/api/admin/log?*action=*', async (r) => {
+    await held
+    await r.fallback()
+  })
+  await page.goto('/admin/log')
+  const older = page.getByRole('button', { name: 'Older' })
+  await expect(older).toBeEnabled()
+
+  await page.getByLabel('Action').selectOption({ label: 'Auto-confirm' })
+  await expect(older).toBeDisabled() // the rows on show are still the unfiltered ones
+  answer()
+  await expect(older).toHaveCount(0) // one page of matches
 })
 
 test('the Admin log stays readable at phone width', async ({ page }) => {

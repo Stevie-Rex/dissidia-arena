@@ -1,5 +1,7 @@
 """Admin and Master endpoints. Thin: the rules live in app.admin."""
 
+import re
+
 from flask import Blueprint, jsonify, request
 
 from .. import admin, admin_log, cases
@@ -64,7 +66,7 @@ def read_log():
     page = max(1, request.args.get("page", 1, type=int))
     actor: int | str | None = request.args.get("actor") or None
     if actor is not None and actor != admin_log.SYSTEM:
-        if not actor.isdigit():
+        if not re.fullmatch(r"[0-9]{1,10}", actor):  # not isdigit(), which takes "²"
             why = "actor must be a player ID or system"
             raise mm.MatchmakingError("validation", why, 400, {"actor": why})
         actor = int(actor)

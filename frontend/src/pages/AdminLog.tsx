@@ -72,18 +72,26 @@ function LogList() {
   const action = params.get("action") ?? "";
   const actor = params.get("actor") ?? "";
   const page = Math.max(1, Number(params.get("page")) || 1);
-  const [data, setData] = useState<AdminLogPage | null>(null);
+  // The loaded page, with the filters it was loaded under.
+  const [loaded, setLoaded] = useState<{
+    filters: string;
+    data: AdminLogPage;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Listing every Admin is Master-only, so the Admin filter offers the actors seen in the entries loaded so far.
   const [seenActors, setSeenActors] = useState<Record<string, string>>({});
   const id = useId();
+  const filters = JSON.stringify([action, actor]);
+  const data = loaded?.data;
+  // After a filter changes, the old page stays on show until the new one arrives; its page numbers don't apply.
+  const stale = loaded?.filters !== filters;
 
   useEffect(() => {
     let current = true;
     api.adminLog(page, { action, actor }).then(
       (d) => {
         if (!current) return;
-        setData(d);
+        setLoaded({ filters: JSON.stringify([action, actor]), data: d });
         setError(null);
         const names = d.entries.flatMap((e) =>
           e.actor ? [[String(e.actor.id), e.actor.displayName] as const] : [],
@@ -190,7 +198,7 @@ function LogList() {
         <nav aria-label="Admin log pages" className="flex items-center gap-3">
           <Btn
             variant="ghost"
-            disabled={data.page <= 1}
+            disabled={stale || data.page <= 1}
             onClick={() => setQuery({ page: String(data.page - 1) })}
           >
             Newer
@@ -198,7 +206,7 @@ function LogList() {
           <Sub>Page {data.page}</Sub>
           <Btn
             variant="ghost"
-            disabled={!data.hasMore}
+            disabled={stale || !data.hasMore}
             onClick={() => setQuery({ page: String(data.page + 1) })}
           >
             Older
@@ -236,7 +244,14 @@ function LogRow({ entry }: { entry: AdminLogEntry }) {
     label: entry.action,
     tone: "cosmos" as const,
   };
-  const helpRequestId = entry.details.helpRequestId;
+  const { helpRequestId } = entry.details;
+  // A match never disputed has no page an Admin can open, so it is named without a link.
+  const casePage =
+    typeof helpRequestId === "number"
+      ? `/admin/help-requests/${helpRequestId}`
+      : entry.hasCase
+        ? `/admin/cases/${entry.matchId}`
+        : null;
   const player =
     entry.target && entry.target.id !== entry.actor?.id ? entry.target : null;
   const { day, time } = logTime(entry.at);
@@ -275,18 +290,14 @@ function LogRow({ entry }: { entry: AdminLogEntry }) {
       <span className="col-span-full flex min-w-0 flex-wrap items-baseline gap-x-2 @3xl:contents">
         {(entry.matchId !== null || player) && (
           <span className="flex min-w-0 flex-wrap gap-x-2 @3xl:pt-0.5">
-            {entry.matchId !== null && (
-              <Link
-                to={
-                  typeof helpRequestId === "number"
-                    ? `/admin/help-requests/${helpRequestId}`
-                    : `/admin/cases/${entry.matchId}`
-                }
-                className={cx(LINK, "whitespace-nowrap")}
-              >
-                Match #{entry.matchId}
-              </Link>
-            )}
+            {entry.matchId !== null &&
+              (casePage ? (
+                <Link to={casePage} className={cx(LINK, "whitespace-nowrap")}>
+                  Match #{entry.matchId}
+                </Link>
+              ) : (
+                <span className="whitespace-nowrap">Match #{entry.matchId}</span>
+              ))}
             {player && (
               <Link
                 to={`/players/${player.id}`}

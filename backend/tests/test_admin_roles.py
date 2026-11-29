@@ -290,8 +290,10 @@ def test_the_admin_log_pages_through_entries_matching_both_filters(master, make_
     assert (second["page"], second["hasMore"]) == (2, False)
 
 
-def test_the_admin_log_refuses_an_actor_that_is_not_a_player_id_or_system(master):
-    res = log(master[1], actor="kefka")
+# "²" passes str.isdigit() but int() refuses it; the long one is too big for the database
+@pytest.mark.parametrize("actor", ["kefka", "-1", "²", "9" * 30])
+def test_the_admin_log_refuses_an_actor_that_is_not_a_player_id_or_system(master, actor):
+    res = log(master[1], actor=actor)
     assert res.status_code == 400
     assert res.get_json()["error"] == "validation"
     assert "actor" in res.get_json()["fields"]

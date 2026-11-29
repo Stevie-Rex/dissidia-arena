@@ -58,6 +58,8 @@ export interface AdminLogEntry {
   actor: PlayerRef | null
   action: string
   matchId: number | null
+  /** False for a match never disputed (and for no match): there is no case page to link to. */
+  hasCase: boolean
   target: PlayerRef | null
   reason: string
   details: Record<string, unknown>
