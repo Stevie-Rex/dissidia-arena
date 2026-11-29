@@ -7,9 +7,10 @@ import pytest
 
 from app import clock
 from app.extensions import db
-from tests.test_cases import disputed
+from tests.test_cases import case, disputed
 from tests.test_disputes import reported
-from tests.test_queue import matched_pair, started
+from tests.test_queue import NT_BO3, matched_pair, started
+from tests.test_screenshots import run_purge, upheld
 
 
 def ask(client, mid, message="My opponent vanished mid-match."):
@@ -147,6 +148,130 @@ def test_the_help_request_page_shows_the_match_and_the_message(make_player, make
     assert [p["id"] for p in page["match"]["players"]] == [a.id, b.id]
     assert page["canAct"] is False and page["closed"] is None
     assert help_case(admin_client, 9999).status_code == 404
+
+
+def test_the_help_request_page_keeps_every_field_it_had(make_player, make_admin):
+    *_, hid = raised(make_player)
+    _, c = make_admin()
+    page = help_case(c, hid).get_json()
+    assert set(page) >= {
+        "kind", "helpRequestId", "matchId", "game", "platform", "players", "message", "askedBy", "askedAt",
+        "claim", "match", "closed", "playedIn", "canAct",
+    }
+    assert set(page["match"]) >= {
+        "id", "status", "players", "score", "winsNeeded", "winner", "games", "messages", "createdAt", "finishedAt",
+        "canVoid",
+    }
+
+
+# ---------------------------------------------------------------- statements, Screenshots and records
+
+
+def play_again(ca, cb):
+    """Match the same two players again, once their last match is over. Returns the new match ID."""
+    ca.post("/api/queue", json=NT_BO3)
+    return cb.post("/api/queue", json=NT_BO3).get_json()["match"]["id"]
+
+
+def close(client, hid, reason="Sorted out."):
+    help_act(client, hid, "claim")
+    assert help_act(client, hid, "close", reason=reason).status_code == 200
+
+
+def test_the_page_shows_what_each_player_said_on_this_match(make_player, make_admin):
+    a, ca, b, cb, mid, hid = raised(make_player, message="Rival is gone.")
+    other = ask(cb, mid, "I'm right here.").get_json()["helpRequest"]["id"]
+    _, c = make_admin()
+
+    page = help_case(c, hid).get_json()
+    assert set(page["statements"]) == {str(a.id), str(b.id)}
+    (mine,) = page["statements"][str(a.id)]
+    assert mine == {"helpRequestId": hid, "text": "Rival is gone.", "at": page["askedAt"], "current": True}
+    (theirs,) = page["statements"][str(b.id)]
+    assert (theirs["helpRequestId"], theirs["text"], theirs["current"]) == (other, "I'm right here.", False)
+
+    from_the_other = help_case(c, other).get_json()["statements"]
+    assert [s["current"] for s in from_the_other[str(a.id)] + from_the_other[str(b.id)]] == [False, True]
+
+
+def test_a_player_who_never_asked_has_no_statements(make_player, make_admin):
+    a, ca, b, cb, mid, hid = raised(make_player)
+    _, c = make_admin()
+    assert help_case(c, hid).get_json()["statements"][str(b.id)] == []
+
+
+def test_every_request_a_player_made_on_the_match_is_listed_oldest_first_without_close_reasons(
+    make_player, make_admin
+):
+    a, ca, b, cb, mid, first = raised(make_player, message="First problem.")
+    _, c = make_admin()
+    close(c, first, "Private note for the Master.")
+    second = ask(ca, mid, "Second problem.").get_json()["helpRequest"]["id"]
+
+    page = help_case(c, second).get_json()
+    said = page["statements"][str(a.id)]
+    assert [(s["helpRequestId"], s["text"], s["current"]) for s in said] == [
+        (first, "First problem.", False),
+        (second, "Second problem.", True),
+    ]
+    assert "Private note" not in str(page["statements"])
+
+
+def test_a_help_request_page_without_screenshots_says_so(make_player, make_admin):
+    *_, hid = raised(make_player)
+    _, c = make_admin()
+    assert help_case(c, hid).get_json()["screenshots"] == {}
+
+
+def test_the_page_shows_screenshots_from_an_earlier_dispute_and_their_placeholders(
+    make_player, make_admin, monkeypatch
+):
+    a, ca, b, cb, mid, c, urls = upheld(make_player, make_admin)
+    hid = ask(ca, mid, "I found more evidence.").get_json()["helpRequest"]["id"]
+
+    shots = help_case(c, hid).get_json()["screenshots"]
+    assert {uid: len(rows) for uid, rows in shots.items()} == {str(b.id): 2, str(a.id): 1}
+    assert shots == case(c, mid).get_json()["dispute"]["screenshots"]
+    assert shots[str(a.id)][0]["url"] == urls[2]
+
+    days_later(monkeypatch, 90, 1)
+    run_purge()
+    purged = help_case(c, hid).get_json()["screenshots"]
+    assert [(s["removed"], s["url"]) for rows in purged.values() for s in rows] == [(True, None)] * 3
+
+
+def test_help_request_records_count_each_players_requests_across_matches(make_player, make_admin):
+    a, ca, b, cb, first_match, first = raised(make_player)
+    _, c = make_admin()
+    theirs = ask(cb, first_match, "I'm right here.").get_json()["helpRequest"]["id"]
+    assert c.post(f"/api/admin/matches/{first_match}/void", json={"reason": "stuck"}).status_code == 200
+    second_match = play_again(ca, cb)
+    second = ask(ca, second_match, "Gone again.").get_json()["helpRequest"]["id"]
+
+    page = help_case(c, first).get_json()
+    record = page["records"][str(a.id)]
+    assert (record["asked"], record["open"]) == (2, 2)
+    assert record["requests"][1] == {
+        "helpRequestId": first, "matchId": first_match, "game": "nt", "at": page["askedAt"], "closedAt": None,
+    }
+    assert [(r["helpRequestId"], r["matchId"]) for r in record["requests"]] == [
+        (second, second_match),
+        (first, first_match),
+    ]
+    other = page["records"][str(b.id)]
+    assert (other["asked"], other["open"]) == (1, 1)
+    assert [r["helpRequestId"] for r in other["requests"]] == [theirs]
+
+    close(c, first)
+    record = help_case(c, first).get_json()["records"][str(a.id)]
+    assert (record["asked"], record["open"]) == (2, 1)
+    assert [r["closedAt"] is not None for r in record["requests"]] == [False, True]
+
+    close(c, second)
+    page = help_case(c, first).get_json()
+    assert page["records"][str(a.id)]["open"] == 0
+    assert all(r["closedAt"] for r in page["records"][str(a.id)]["requests"])
+    assert page["records"][str(b.id)]["open"] == 1  # closing one player's requests leaves the other's
 
 
 def test_claim_release_and_takeover_work_as_they_do_for_disputes(make_player, make_admin, master):
