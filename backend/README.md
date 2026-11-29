@@ -2,11 +2,14 @@
 
 ## Setup
 
+You need [uv](https://docs.astral.sh/uv/), which creates the virtualenv with Python 3.13 (the
+version CI uses) and downloads it if it's missing.
+
 ```bash
 cp .env.example .env            # from repo root, then fill it in
 docker compose up -d db         # MariaDB
 cd backend
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+uv venv --seed --python 3.13 .venv && .venv/bin/pip install -r requirements.txt
 FLASK_APP=run.py .venv/bin/flask db upgrade
 .venv/bin/python run.py         # http://127.0.0.1:5000
 ```
