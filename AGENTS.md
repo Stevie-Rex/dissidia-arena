@@ -13,7 +13,9 @@ The pull request for a UI change opens as a draft with before and after screensh
 
 ## Checks
 
-Run these in a POSIX shell (Git Bash on Windows; Windows PowerShell 5.1 has no `&&`). Backend: `cd backend && .venv/bin/python -m pytest` (on Windows, `.venv/Scripts/python`; setup in `backend/README.md`). Frontend: `cd frontend && npm run lint && npm run build && npm run test:e2e`.
+Development happens in WSL. Run everything in bash with Linux tools and paths; don't use PowerShell, Git Bash or Windows executables (anything under `/mnt/c`).
+
+Backend: `cd backend && .venv/bin/python -m pytest` (setup in `backend/README.md`). Frontend: `cd frontend && npm run lint && npm run build && npm run test:e2e`, on Node 22 as in CI.
 
 ## Research documents
 
