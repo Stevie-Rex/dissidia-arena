@@ -173,8 +173,23 @@ test('the Admin log runs to two pages, with every kind of action and more than o
   expect(all.some((e) => e.actor === null)).toBe(true)
   // Every row about a case points at one the demo has.
   for (const e of all.filter((x) => ['claim', 'ruling', 'release_claim', 'take_over_claim'].includes(x.action) && !x.details.helpRequestId)) {
-    expect((await server.fetch('GET', `/admin/disputes/${e.matchId}`)).status, `log row ${e.id}`).toBe(200)
+    expect(e.hasCase, `log row ${e.id}`).toBe(true)
   }
+  // hasCase says whether the match's case page opens.
+  for (const e of all.filter((x) => x.matchId !== null)) {
+    expect((await server.fetch('GET', `/admin/disputes/${e.matchId}`)).status, `log row ${e.id}`).toBe(e.hasCase ? 200 : 404)
+  }
+  expect(all.some((e) => e.matchId !== null && !e.hasCase)).toBe(true)
+})
+
+test('the demo log refuses an actor that is not a player ID or system', async () => {
+  const server = createDemoServer()
+  for (const actor of ['kefka', '-1', '%C2%B2', '9'.repeat(30)]) {
+    const res = await call(server, 'GET', `/admin/log?actor=${actor}`)
+    expect(res, actor).toMatchObject({ status: 400, body: { error: 'validation', fields: { actor: expect.any(String) } } })
+  }
+  expect((await call(server, 'GET', '/admin/log?actor=system')).status).toBe(200)
+  expect((await call(server, 'GET', '/admin/log?actor=2')).status).toBe(200)
 })
 
 test('nobody acts as an Admin outside their time in the role', async () => {

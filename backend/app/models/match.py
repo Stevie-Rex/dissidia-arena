@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func, or_
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -130,6 +130,12 @@ class Match(db.Model):
         winner. Ranked counts come from the settlements rows, not from this. Works in queries as
         well as on a loaded match."""
         return self.status == "completed"
+
+    @classmethod
+    def was_disputed(cls):
+        """Query condition for matches that were ever disputed, which are the ones with a case page:
+        open ones (including those filed before the dispute form, which have no reason), and ruled ones."""
+        return or_(cls.status == "disputed", cls.dispute_reason.is_not(None), cls.ruling.is_not(None))
 
     @property
     def dispute_round(self) -> int:

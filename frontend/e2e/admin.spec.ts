@@ -11,28 +11,41 @@ const kefka = { id: 8, discordId: '8', username: 'kefka', displayName: 'Kefka', 
 
 const LOG = {
   entries: [
-    { id: 2, actor: { id: 1, displayName: 'Tester' }, action: 'appoint_admin', matchId: null, target: { id: 8, displayName: 'Kefka' },
+    { id: 2, actor: { id: 1, displayName: 'Tester' }, action: 'appoint_admin', matchId: null, hasCase: false, target: { id: 8, displayName: 'Kefka' },
       reason: 'Runs the NT community', details: {}, at: '2026-11-21T12:00:00Z' },
-    { id: 1, actor: null, action: 'auto_confirm', matchId: 42, target: { id: 2, displayName: 'Rival' },
+    { id: 1, actor: null, action: 'auto_confirm', matchId: 42, hasCase: false, target: { id: 2, displayName: 'Rival' },
       reason: "The opponent didn't confirm or dispute within 2 hours.", details: {}, at: '2026-11-21T11:00:00Z' },
-    { id: 0, actor: null, action: 'purge_screenshots', matchId: 30, target: null,
+    { id: 0, actor: null, action: 'purge_screenshots', matchId: 30, hasCase: true, target: null,
       reason: 'Deleted 2 dispute screenshots, 90 days after the final Ruling.', details: { count: 2 }, at: '2026-11-20T11:00:00Z' },
   ],
   page: 1,
   hasMore: true,
 }
 
+/** The query of each Admin log request since the last signedInAs. */
+let logQueries: Record<string, string>[] = []
+
 /** Signed in with this role; records what the admin pages send. */
 async function signedInAs(page: Page, role: Role) {
   await mockApi(page, { wins: 0, role })
   const sent: { method: string; path: string; body: unknown }[] = []
+  logQueries = []
   let admins = [kefka]
   await page.route('**/api/admin/**', (r) => {
     const req = r.request()
     const url = new URL(req.url())
     const path = url.pathname
     if (req.method() !== 'GET') sent.push({ method: req.method(), path, body: req.postDataJSON() })
-    if (path === '/api/admin/log') return r.fulfill(json({ ...LOG, page: Number(url.searchParams.get('page')), hasMore: url.searchParams.get('page') === '1' }))
+    if (path === '/api/admin/log') {
+      // Filters like the server's: by action, and by actor ID or "system".
+      const q = Object.fromEntries(url.searchParams)
+      logQueries.push(q)
+      const entries = LOG.entries.filter(
+        (e) => (!q.action || e.action === q.action) && (!q.actor || String(e.actor?.id ?? 'system') === q.actor),
+      )
+      const filtered = q.action || q.actor
+      return r.fulfill(json({ entries, page: Number(q.page), hasMore: !filtered && q.page === '1' }))
+    }
     if (path === '/api/admin/admins' && req.method() === 'POST') {
       admins = [...admins, { ...ashe, role: 'admin', since: '2026-11-21T12:00:00Z' }]
       return r.fulfill(json({ admins }, 201))
@@ -87,14 +100,90 @@ test('Admins read the Admin log, page by page', async ({ page }) => {
   await page.goto('/admin/log')
   const entries = page.getByRole('region', { name: 'Admin log entries' })
   await expect(entries.getByRole('listitem')).toHaveCount(3)
-  await expect(entries.getByRole('listitem').first()).toContainText('Tester appointed an Admin: Kefka')
-  await expect(entries.getByRole('listitem').nth(1)).toContainText('System confirmed a result automatically')
-  await expect(entries.getByRole('listitem').nth(2)).toContainText('System deleted dispute screenshots · Match #30')
+  // changed: compact rows with the actor, an action badge and a link to the target, in place of a sentence
+  const [appoint, confirm, purge] = [0, 1, 2].map((i) => entries.getByRole('listitem').nth(i))
+  await expect(appoint).toContainText('Tester')
+  await expect(appoint).toContainText('Appoint')
+  await expect(appoint.getByRole('link', { name: 'Kefka' })).toHaveAttribute('href', '/players/8')
+  await expect(appoint).toContainText('Runs the NT community')
+  await expect(confirm).toContainText('System')
+  await expect(confirm).toContainText('Auto-confirm')
+  await expect(confirm).toContainText('Match #42')
+  await expect(confirm.getByRole('link', { name: 'Match #42' })).toHaveCount(0) // never disputed, so no case page
+  await expect(purge.getByRole('link', { name: 'Match #30' })).toHaveAttribute('href', '/admin/cases/30')
+  await expect(purge.getByRole('link')).toHaveCount(1) // no target player
   expect((await new AxeBuilder({ page }).include('main').analyze()).violations).toEqual([])
 
   await page.getByRole('button', { name: 'Older' }).click()
   await expect(page.getByText('Page 2')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Older' })).toBeDisabled()
+})
+
+test('Admins filter the Admin log by action and by Admin, on the server', async ({ page }) => {
+  await signedInAs(page, 'admin')
+  await page.goto('/admin/log')
+  const entries = page.getByRole('region', { name: 'Admin log entries' }).getByRole('listitem')
+  await expect(entries).toHaveCount(3)
+  await page.getByRole('button', { name: 'Older' }).click()
+  await expect(page.getByText('Page 2')).toBeVisible()
+
+  const action = page.getByLabel('Action')
+  const actor = page.getByLabel('Admin', { exact: true })
+  // The Admin filter offers the actors seen so far, plus System; listing every Admin is Master-only.
+  await expect(actor.getByRole('option')).toHaveText(['All Admins', 'System', 'Tester'])
+
+  await action.selectOption({ label: 'Auto-confirm' })
+  await expect(entries).toHaveCount(1)
+  await expect(entries.first()).toContainText('Match #42')
+  expect(logQueries.at(-1)).toEqual({ page: '1', action: 'auto_confirm' }) // a new filter starts at page 1
+
+  await actor.selectOption({ label: 'Tester' })
+  await expect(page.getByText('No log entries match these filters.')).toBeVisible()
+  expect(logQueries.at(-1)).toEqual({ page: '1', action: 'auto_confirm', actor: '1' })
+  await expect(actor.getByRole('option')).toHaveText(['All Admins', 'System', 'Tester']) // still offered with no rows
+
+  await action.selectOption({ label: 'All actions' })
+  await expect(entries).toHaveCount(1)
+  await expect(entries.first()).toContainText('Appoint')
+  expect(logQueries.at(-1)).toEqual({ page: '1', actor: '1' })
+
+  await actor.selectOption({ label: 'System' })
+  await expect(entries).toHaveCount(2)
+  expect(logQueries.at(-1)).toEqual({ page: '1', actor: 'system' })
+  expect((await new AxeBuilder({ page }).include('main').analyze()).violations).toEqual([])
+
+  await page.reload() // the filters live in the address, so they survive a reload and the back button
+  await expect(actor).toHaveValue('system')
+  await expect(entries).toHaveCount(2)
+})
+
+test('the Admin log pages wait for the entries of the chosen filters', async ({ page }) => {
+  await signedInAs(page, 'admin')
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  await page.route('**/api/admin/log?*action=*', async (r) => {
+    await held
+    await r.fallback()
+  })
+  await page.goto('/admin/log')
+  const older = page.getByRole('button', { name: 'Older' })
+  await expect(older).toBeEnabled()
+
+  await page.getByLabel('Action').selectOption({ label: 'Auto-confirm' })
+  await expect(older).toBeDisabled() // the rows on show are still the unfiltered ones
+  answer()
+  await expect(older).toHaveCount(0) // one page of matches
+})
+
+test('the Admin log stays readable at phone width', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 })
+  await signedInAs(page, 'admin')
+  await page.goto('/admin/log')
+  const first = page.getByRole('region', { name: 'Admin log entries' }).getByRole('listitem').first()
+  await expect(first.getByRole('link', { name: 'Kefka' })).toBeVisible()
+  await expect(first.getByText('Runs the NT community')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375) // no sideways scrolling
+  expect((await new AxeBuilder({ page }).include('main').analyze()).violations).toEqual([])
 })
 
 test('an Admin steps down with a reason and loses the Admin link', async ({ page }) => {

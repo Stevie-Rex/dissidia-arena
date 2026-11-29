@@ -300,16 +300,10 @@ def summary_dict(match: Match, viewer: User) -> dict:
     }
 
 
-def _was_disputed():
-    """Matches that were ever disputed: open ones (including those filed before the dispute form,
-    which have no reason), and ruled ones."""
-    return or_(Match.status == "disputed", Match.dispute_reason.is_not(None), Match.ruling.is_not(None))
-
-
 def dispute_record(user: User) -> dict:
     """Disputes this player filed and how each was ruled, newest first, so an Admin can spot
     someone who disputes every loss."""
-    current = db.session.scalars(select(Match).where(Match.ended_by_id == user.id, _was_disputed()))
+    current = db.session.scalars(select(Match).where(Match.ended_by_id == user.id, Match.was_disputed()))
     disputes = [{"matchId": m.id, "game": m.game, "at": clock.iso(m.disputed_at), "outcome": m.ruling} for m in current]
     # Disputes from before a Replay, whose games were disputed again (maybe by the other player).
     replayed = db.session.scalars(
@@ -438,7 +432,7 @@ def find_help_request(help_request_id: int, lock: bool = False) -> HelpRequest:
 def find_case(match_id: int, lock: bool = False) -> Match:
     """The case for a match that was ever disputed (open or already ruled). lock=True locks the
     match row, as every action that changes a case needs (see matchmaking.lock_match)."""
-    q = select(Match).where(Match.id == match_id, _was_disputed())
+    q = select(Match).where(Match.id == match_id, Match.was_disputed())
     if lock:
         q = q.with_for_update().execution_options(populate_existing=True)
     match = db.session.scalar(q)

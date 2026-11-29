@@ -4,7 +4,7 @@ from datetime import timedelta
 
 import pytest
 
-from app import clock
+from app import admin_log, clock
 from app.extensions import db
 from app.models import Match, User
 from tests.test_disputes import dispute, reported
@@ -391,6 +391,24 @@ def test_matches_never_disputed_are_not_cases(make_player, make_admin):
     *_, mid = reported(make_player)
     _, c = make_admin()
     assert case(c, mid).status_code == 404
+
+
+def test_log_entries_say_whether_their_match_has_a_case_page(make_player, make_admin):
+    *_, never = reported(make_player)
+    *_, cb, filed = reported(make_player)
+    dispute(cb, filed)
+    _, c = make_admin()
+    admin_log.record("auto_confirm", "never disputed", match_id=never)
+    admin_log.record("claim", "disputed", match_id=filed)
+    admin_log.record("purge_screenshots", "no match")
+    db.session.commit()
+
+    entries = c.get("/api/admin/log").get_json()["entries"]
+    assert {e["reason"]: e["hasCase"] for e in entries if e["reason"] in ("never disputed", "disputed", "no match")} == {
+        "never disputed": False,
+        "disputed": True,
+        "no match": False,
+    }
 
 
 # ---------------------------------------------------------------- dispute records
