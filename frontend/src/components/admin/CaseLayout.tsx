@@ -7,8 +7,9 @@ import { useId, useLayoutEffect, useRef, type ReactNode, type Ref } from 'react'
 import { flushSync } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { GAMES, type GameId } from '../../data/mock'
-import type { CaseClaim, CaseListRow } from '../../lib/api'
+import type { CaseClaim, CaseListRow, CasePlayer, Screenshot } from '../../lib/api'
 import { cx, since } from '../../lib/format'
+import { ScreenshotList } from '../Screenshots'
 import { Btn, Card, Sub } from '../ui'
 import './case-layout.css'
 
@@ -209,6 +210,48 @@ export function GamesTable({
       </tbody>
     </table>
   )
+}
+
+/** A block per player, side by side where there's room, each under its own heading. */
+export function PlayerColumns({
+  players,
+  heading,
+  children,
+}: {
+  players: CasePlayer[]
+  heading: (player: CasePlayer) => string
+  children: (player: CasePlayer) => ReactNode
+}) {
+  return (
+    <div className="@container">
+      <div className="grid gap-3 @lg:grid-cols-2">
+        {players.map((p) => (
+          <div key={p.id} className="flex min-w-0 flex-col gap-1 border-l-2 border-line-strong pl-3">
+            <h3 className="wrap-anywhere m-0 text-sm font-semibold">{heading(p)}</h3>
+            {children(p)}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** Each player's Screenshots on the match. `currentRound`, on a dispute, marks the ones from earlier disputes. */
+export function PlayerScreenshots({
+  players,
+  screenshots,
+  currentRound,
+}: {
+  players: CasePlayer[]
+  screenshots: Record<string, Screenshot[]>
+  currentRound?: number
+}) {
+  return players.map((p) => (
+    <div key={p.id} className="flex flex-col gap-1">
+      <h3 className="wrap-anywhere m-0 text-sm font-semibold">{p.displayName}</h3>
+      <ScreenshotList shots={screenshots[p.id] ?? []} owner={p.displayName} currentRound={currentRound} />
+    </div>
+  ))
 }
 
 export function MatchChat({

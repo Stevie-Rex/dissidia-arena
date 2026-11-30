@@ -157,6 +157,25 @@ test('Help requests can be claimed and closed, and open matches voided, each log
   expect(await call(server, 'POST', '/admin/matches/2001/void', { reason: 'x' })).toMatchObject({ status: 409, body: { error: 'bad_status' } })
 })
 
+test('Help request pages have both players\' statements, Screenshots and records that link across matches', async () => {
+  const server = createDemoServer()
+  const list = (await call<{ cases: CaseListRow[] }>(server, 'GET', '/admin/cases')).body.cases
+  const help = list.filter((c): c is HelpRequestSummary => c.kind === 'help')
+  const pages = await Promise.all(help.map(async (c) => (await call<HelpRequestCase>(server, 'GET', `/admin/help-requests/${c.helpRequestId}`)).body))
+  for (const p of pages) {
+    const ids = p.match.players.map((x) => String(x.id)).sort()
+    expect(Object.keys(p.statements).sort()).toEqual(ids)
+    expect(Object.keys(p.records).sort()).toEqual(ids)
+    expect(Object.values(p.statements).flat().filter((x) => x.current).map((x) => x.helpRequestId)).toEqual([p.helpRequestId])
+  }
+  expect(pages.some((p) => Object.values(p.statements).every((x) => x.length > 0))).toBe(true)
+  const shots = pages.flatMap((p) => Object.values(p.screenshots).flat())
+  expect(shots.length).toBeGreaterThan(0)
+  expect(shots[0].url).toMatch(/^blob:/)
+  const records = pages.flatMap((p) => Object.values(p.records))
+  expect(records.some((r) => new Set(r.requests.map((x) => x.matchId)).size > 1)).toBe(true)
+})
+
 test('the Admin log runs to two pages, with every kind of action and more than one Admin', async () => {
   const server = createDemoServer()
   const first = (await call<AdminLogPage>(server, 'GET', '/admin/log?page=1')).body

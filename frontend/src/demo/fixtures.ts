@@ -486,11 +486,13 @@ export function sampleData(now: number): SampleData {
     plain(3002, 'nt', 'PS4', 18, 11, [11, 11], 'reported', 90 * MIN, [[11, 'GG, reported.']], 11),
   )
 
-  // Screenshots: both sides of 2001, Mira on 2002, and an earlier-dispute one on 2004.
+  // Screenshots: both sides of 2001, Mira on 2002, an earlier-dispute one on 2004, and both sides of 1011,
+  // which is already Ruled and has Help requests.
   const byId = (id: number) => matches.find((m) => m.id === id)!
   byId(2001).screenshots = [shot(5, 'Game 3 · frozen frame · timer stopped at 41', 11), shot(6, 'Game 3 · netplay resync notice', 8), shot(5, 'Game 3 · result screen', 10)]
   byId(2002).screenshots = [shot(7, 'Game 1 · Odin summon glitch', 3 * HOUR - 5), shot(7, 'Game 2 · Odin summon glitch again', 3 * HOUR - 6)]
   byId(2004).screenshots = [shot(15, 'Game 2 · desync warning', 3 * DAY - 12, 0), shot(15, 'Replayed game 2 · lag meter', 2 * DAY - 3, 1)]
+  byId(1011).screenshots = [shot(5, 'Game 3 · result screen', 6 * DAY + 2 * HOUR), shot(11, 'Game 3 · desync notice', 6 * DAY + HOUR)]
 
   // Claims on the open cases: 2002 and 2006 by the visitor, 2003 by Rook, 2004 by Vespera. 2001 and 2005 are Unclaimed.
   byId(2002).claim = { byId: VISITOR_ID, at: at(2 * HOUR) }
@@ -527,6 +529,26 @@ export function sampleData(now: number): SampleData {
       claim: null,
       closed: { byId: 2, at: at(15 * HOUR), reason: 'Checked with both players: Teo changed their Steam name last week. Nothing wrong.' },
     },
+    // Both players of Ruled match 1011 asked about it. Player 11 also asked about 3002, as its second player.
+    {
+      id: 5,
+      matchId: 1011,
+      by: 5,
+      message: 'I have a longer clip of game 3 that the Ruling did not cover. Can someone look again?',
+      at: at(2 * DAY + 3 * HOUR),
+      claim: { byId: VISITOR_ID, at: at(2 * DAY + HOUR) },
+      closed: null,
+    },
+    {
+      id: 6,
+      matchId: 1011,
+      by: 11,
+      message: 'Ember keeps messaging me about this match after the Ruling. Please ask them to stop.',
+      at: at(4 * DAY + 22 * HOUR),
+      claim: null,
+      closed: { byId: 2, at: at(4 * DAY + 18 * HOUR), reason: 'Spoke to Ember Quill. The Ruling stands and the messages have stopped.' },
+    },
+    { id: 7, matchId: 3002, by: 11, message: 'Rafa says game 2 was theirs, but my result screen shows my win. Please check it.', at: at(10 * MIN), claim: null, closed: null },
   ]
 
   // The Admin log, oldest first; ids are given in that order.
@@ -594,9 +616,12 @@ export function sampleData(now: number): SampleData {
   for (const old of oldest.screenshots) old.removed = true
   log(closedAgo - 90 * DAY, null, 'purge_screenshots', 'Deleted 2 dispute screenshots, 90 days after the case closed.', { matchId: 913, details: { count: 2 } })
 
-  // Help request 4, claimed and closed by Rook.
+  // Help requests 4 and 6, claimed and closed by Rook.
   log(17 * HOUR, 2, 'claim', 'Claimed the case.', { matchId: 1006, details: { helpRequestId: 4 } })
   log(15 * HOUR, 2, 'close_help_request', helpRequests[3].closed!.reason, { matchId: 1006, details: { helpRequestId: 4, claimedById: 2 } })
+  log(4 * DAY + 19 * HOUR, 2, 'claim', 'Claimed the case.', { matchId: 1011, details: { helpRequestId: 6 } })
+  log(4 * DAY + 18 * HOUR, 2, 'close_help_request', helpRequests[5].closed!.reason, { matchId: 1011, details: { helpRequestId: 6, claimedById: 2 } })
+  log(2 * DAY + HOUR, VISITOR_ID, 'claim', 'Claimed the case.', { matchId: 1011, details: { helpRequestId: 5 } })
 
   // The Claims that are open now, and a released one that made room for them.
   log(30 * HOUR, 3, 'claim', 'Claimed the case.', { matchId: 2004 })

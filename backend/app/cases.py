@@ -241,8 +241,23 @@ def help_summary_dict(help_request: HelpRequest, viewer: User) -> dict:
     }
 
 
+def _help_statements(shown: HelpRequest) -> dict[str, list[dict]]:
+    """What each player asked on this match, open or closed, oldest first, keyed by user ID. `current`
+    marks the request the page is showing. Close reasons are the Admins' words, so they aren't here."""
+    match = shown.match
+    return {
+        str(player.id): [
+            {"helpRequestId": h.id, "text": h.message, "at": clock.iso(h.created_at), "current": h.id == shown.id}
+            for h in match.help_requests
+            if h.user_id == player.id
+        ]
+        for player in (match.player_a, match.player_b)
+    }
+
+
 def help_case_dict(help_request: HelpRequest, viewer: User) -> dict:
-    """The Help request page: the request and enough of the match to act on it."""
+    """The Help request page: the request, enough of the match to act on it, what each player has
+    said on it, its Screenshots and each player's Help request record."""
     match = help_request.match
     s = settlement.score(match)
     can_void = match.status in lifecycle.OPEN and (is_master(viewer) or not _played_in(match, viewer))
@@ -272,6 +287,9 @@ def help_case_dict(help_request: HelpRequest, viewer: User) -> dict:
         },
         "playedIn": _played_in(match, viewer),
         "canAct": can_act(help_request, viewer),
+        "statements": _help_statements(help_request),
+        "screenshots": screenshots.for_admins(match),
+        "records": {str(p.id): help_record(p) for p in (match.player_a, match.player_b)},
     }
 
 
@@ -324,6 +342,31 @@ def dispute_record(user: User) -> dict:
         "filed": len(disputes),
         "outcomes": dict(Counter(d["outcome"] or "pending" for d in disputes)),
         "disputes": disputes,
+    }
+
+
+def help_record(user: User) -> dict:
+    """Help requests this player filed on any match, newest first, so an Admin can spot someone
+    who asks for help often."""
+    rows = db.session.execute(
+        select(HelpRequest, Match.game)
+        .join(HelpRequest.match)
+        .where(HelpRequest.user_id == user.id)
+        .order_by(HelpRequest.created_at.desc(), HelpRequest.id.desc())
+    ).all()
+    return {
+        "asked": len(rows),
+        "open": sum(h.closed_at is None for h, _ in rows),
+        "requests": [
+            {
+                "helpRequestId": h.id,
+                "matchId": h.match_id,
+                "game": game,
+                "at": clock.iso(h.created_at),
+                "closedAt": clock.iso(h.closed_at),
+            }
+            for h, game in rows
+        ],
     }
 
 

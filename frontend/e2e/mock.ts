@@ -53,6 +53,14 @@ export async function mockApi(
   return server
 }
 
+/** Shows the signed-in player this interface. Register it after mockApi: the last route registered answers first. */
+export async function inInterface(page: Page, ui: Preferences['interface'], mode: Preferences['rift_mode'] = 'chaos') {
+  const prefs: Preferences = { ...defaultPreferences(), interface: ui, rift_mode: mode }
+  await page.route('**/api/me/appearance', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(appearanceBody(60, 0, prefs)) }),
+  )
+}
+
 export const WINDOW_KEYS = Object.keys(tokens.classic.windows)
 
 /** "Chaos mode" or "Cosmos mode", as GLOSSARY.md writes them, for test titles. */
